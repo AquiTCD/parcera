@@ -5,9 +5,18 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# Engines such as AivisSpeech 1.3.0 take ~30s on first launch (model/BERT cache warm-up).
+START_TIMEOUT_SEC = 60
+
+
+def resolve_engine_path(engine_path):
+    """Expand a leading '~' so paths typed in Settings behave like shell paths."""
+    return os.path.expanduser(engine_path) if engine_path else engine_path
+
+
 class TTSEngineManager:
     def __init__(self, engine_path: str, api_url: str):
-        self.engine_path = engine_path
+        self.engine_path = resolve_engine_path(engine_path)
         self.api_url = api_url
         self.process = None
 
@@ -38,13 +47,13 @@ class TTSEngineManager:
 
         # Wait for engine to be ready
         logger.info("Waiting for TTS Engine to be ready...")
-        for _ in range(30):
+        for _ in range(START_TIMEOUT_SEC):
             if await self.is_running():
                 logger.info("TTS Engine is ready!")
                 return
             await asyncio.sleep(1)
 
-        raise RuntimeError("TTS Engine failed to start within 30 seconds.")
+        raise RuntimeError(f"TTS Engine failed to start within {START_TIMEOUT_SEC} seconds.")
 
     async def stop(self):
         if self.process:

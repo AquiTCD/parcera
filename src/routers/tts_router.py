@@ -8,7 +8,7 @@ import os
 import httpx
 from fastapi import APIRouter
 
-from core.engine import TTSEngineManager
+from core.engine import TTSEngineManager, resolve_engine_path
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def create_tts_router(get_server):
         settings = server.config.settings
         provider_cfg = settings.get("tts", {}).get("providers", {}).get(provider, {})
         api_url = provider_cfg.get("api_url")
-        engine_path = provider_cfg.get("engine_path")
+        engine_path = resolve_engine_path(provider_cfg.get("engine_path"))
 
         if not api_url:
             return {"status": "error", "message": f"No api_url for {provider}"}
