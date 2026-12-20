@@ -17,27 +17,30 @@ interface PreviewCandidate {
   audio_base64: string;
 }
 
-const TAG_PRESETS = [
-  { label: 'なし', value: '' },
-  { label: '元気・明るい ([excited, bright])', value: '[excited, bright]' },
-  { label: '元気いっぱい ([cheerful, animated])', value: '[cheerful, animated]' },
-  { label: 'ハイテンション ([cheerful and enthusiastic])', value: '[cheerful and enthusiastic]' },
-  { label: 'ワクワク単体 ([excited])', value: '[excited]' },
-  { label: 'うれしい単体 ([happy])', value: '[happy]' },
-  { label: 'いたずら・小悪魔 ([playful, teasing])', value: '[playful, teasing]' },
-  { label: '楽しそう ([cheerful, playful])', value: '[cheerful, playful]' },
-  { label: '親しみやすい ([warm, friendly])', value: '[warm, friendly]' },
-  { label: '落ち着き・解説 ([calm, measured narration])', value: '[calm, measured narration]' },
-  { label: '淡々・クール ([calm, matter-of-fact])', value: '[calm, matter-of-fact]' },
-  { label: '穏やか・優しい ([calm, gentle])', value: '[calm, gentle]' },
-  { label: '落ち着き単体 ([calm])', value: '[calm]' },
-  { label: '真剣・しっかり ([serious, firm])', value: '[serious, firm]' },
-  { label: '照れ・控えめ ([shy, hesitant])', value: '[shy, hesitant]' },
-  { label: 'やわらかめ ([soft, gentle])', value: '[soft, gentle]' },
-  { label: 'しめやか・静か ([sad, quiet])', value: '[sad, quiet]' },
+const TAG_OPTIONS = [
+  { label: '元気', value: 'excited' },
+  { label: '明るい', value: 'bright' },
+  { label: '陽気', value: 'cheerful' },
+  { label: '生き生き', value: 'animated' },
+  { label: 'うれしい', value: 'happy' },
+  { label: '熱意', value: 'enthusiastic' },
+  { label: 'お茶目', value: 'playful' },
+  { label: 'からかい', value: 'teasing' },
+  { label: '温かい', value: 'warm' },
+  { label: '親しみやすい', value: 'friendly' },
+  { label: '落ち着き', value: 'calm' },
+  { label: '優しい', value: 'gentle' },
+  { label: '淡々', value: 'matter-of-fact' },
+  { label: '真剣', value: 'serious' },
+  { label: 'しっかり', value: 'firm' },
+  { label: '照れ', value: 'shy' },
+  { label: 'ためらい', value: 'hesitant' },
+  { label: 'やわらかめ', value: 'soft' },
+  { label: '静か', value: 'quiet' },
+  { label: '切なめ', value: 'sad' },
+  { label: '早口', value: 'fast' },
+  { label: 'ゆっくり', value: 'slow' },
 ] as const;
-
-const TAG_PRESET_VALUES = new Set<string>(TAG_PRESETS.map((p) => p.value));
 
 function upsertAddVoiceArg(args: string[], name: string, voicePath: string): string[] {
   const out: string[] = [];
@@ -95,19 +98,27 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
 }) => {
   const port = settings.app?.port || DEFAULT_PORT;
   const sc = settings.tts?.providers?.speech_cpp;
-  const activeVoice = sc?.voice || 'none';
-  const isPresetSelected = activeVoice !== 'none';
+  const activeVoice = sc?.voice && sc.voice !== 'none' ? sc.voice : 'parcera';
+  const isPresetSelected = Boolean(activeVoice);
 
   const [voices, setVoices] = useState<SavedVoice[]>([]);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [caption, setCaption] = useState('ハキハキと明るい若い女性');
-  const [tag, setTag] = useState<string>('[excited, bright]');
+  const [selectedTags, setSelectedTags] = useState<string[]>(['excited', 'bright']);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<PreviewCandidate[]>([]);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const composedTag = selectedTags.length > 0 ? `[${selectedTags.join(', ')}]` : '';
+
+  const toggleTag = (val: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(val) ? prev.filter((t) => t !== val) : [...prev, val]
+    );
+  };
 
   const fetchVoices = useCallback(async () => {
     try {
@@ -141,10 +152,6 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
   };
 
   const handleSelectVoice = (val: string) => {
-    if (val === 'none') {
-      updateProvider('tts', 'speech_cpp', 'voice', 'none');
-      return;
-    }
     const found = voices.find((v) => v.name === val);
     const currentArgs = Array.isArray(sc?.args) ? sc.args : Array.isArray(defaultSettings?.tts?.providers?.speech_cpp?.args) ? defaultSettings.tts.providers.speech_cpp.args : ['serve', 'irodori-tts-v5-pdd4', '--host', '127.0.0.1', '--port', '18080', '--codec-decoder', 'w768-48k'];
     if (found) {
@@ -170,7 +177,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       }
       const currentArgs = Array.isArray(sc?.args) ? sc.args : [];
       updateProvider('tts', 'speech_cpp', 'args', removeAddVoiceArg(currentArgs, activeVoice));
-      updateProvider('tts', 'speech_cpp', 'voice', 'none');
+      updateProvider('tts', 'speech_cpp', 'voice', 'parcera');
       await fetchVoices();
       setStatus?.({ message: `ボイス「${activeVoice}」を削除しました`, type: 'success' });
     } finally {
@@ -189,7 +196,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       const res = await fetch(buildServerUrl(port, '/tts/voices/preview'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voice_caption: caption, tag, count: 3 }),
+        body: JSON.stringify({ voice_caption: caption, tag: composedTag, count: 3 }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -262,7 +269,9 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">指定なし (キャプション生成)</SelectItem>
+              {voices.length === 0 && (
+                <SelectItem value={activeVoice}>{activeVoice}</SelectItem>
+              )}
               {voices.map((v) => (
                 <SelectItem key={v.name} value={v.name}>
                   {v.name} ({Math.max(1, Math.round(v.size_bytes / 1024))} KB)
@@ -281,67 +290,55 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
         )}
       </div>
 
-      {!isPresetSelected && !wizardOpen && (
-        <div className="space-y-3">
-          <div className="text-xs text-muted-foreground">
-            固定ボイスを選ぶとターン跨ぎでも声ブレしなくなります（選ぶと下の自由入力は非表示になります）。
-          </div>
-          <div>
-            <div className="text-sm font-medium mb-1">声の特徴 (voice_caption)</div>
-            <Input
-              value={sc?.voice_caption ?? ''}
-              onChange={(e) => updateProvider('tts', 'speech_cpp', 'voice_caption', e.target.value)}
-              placeholder="ハキハキと明るい若い女性"
-            />
-          </div>
-        </div>
-      )}
-
       {wizardOpen && (
         <div className="rounded-md border p-3 space-y-3 bg-muted/20">
           <div className="text-sm font-medium">新しい固定ボイスを作成</div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="text-xs text-muted-foreground mb-1">ボイス名（半角英数字・_・- のみ）</div>
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
-                maxLength={32}
-                pattern="[a-zA-Z0-9_-]{1,32}"
-                placeholder="Parcera"
-              />
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground mb-1">テンションタグ（プリセット）</div>
-              <Select
-                value={TAG_PRESET_VALUES.has(tag) ? (tag || '__none__') : '__custom__'}
-                onValueChange={(v) => {
-                  if (v === '__none__') setTag('');
-                  else if (v !== '__custom__') setTag(v);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TAG_PRESETS.map((p) => (
-                    <SelectItem key={p.label} value={p.value || '__none__'}>
-                      {p.label}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value="__custom__">カスタム（自由入力）</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <div>
+            <div className="text-xs text-muted-foreground mb-1">ボイス名（半角英数字・_・- のみ）</div>
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+              maxLength={32}
+              pattern="[a-zA-Z0-9_-]{1,32}"
+              placeholder="Parcera"
+            />
           </div>
 
-          <div>
-            <div className="text-xs text-muted-foreground mb-1">タグ自由入力（英語・1個でも組み合わせでもOK）</div>
-            <Input
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-              placeholder="[excited, bright] や [calm] など"
-            />
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <div className="text-xs text-muted-foreground">
+                テンションタグ（複数選択OK）{composedTag ? `: ${composedTag}` : ': なし'}
+              </div>
+              {selectedTags.length > 0 && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground hover:text-foreground underline"
+                  onClick={() => setSelectedTags([])}
+                >
+                  クリア
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {TAG_OPTIONS.map((opt) => {
+                const active = selectedTags.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleTag(opt.value)}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-background text-foreground border-input hover:bg-muted'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div>

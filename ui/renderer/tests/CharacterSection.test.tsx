@@ -287,7 +287,7 @@ describe('CharacterSection', () => {
       expect(screen.queryByText('声の特徴 (voice_caption)')).not.toBeInTheDocument();
     });
 
-    it('shows voice_caption only when voice is none', () => {
+    it('opens wizard with multi-select tag chips and no free-text tag or none option', () => {
       const scSettings = {
         ...dummySettings,
         tts: {
@@ -295,16 +295,22 @@ describe('CharacterSection', () => {
           provider: 'speech_cpp',
           providers: {
             speech_cpp: {
-              voice: 'none',
-              voice_caption: 'ハキハキと明るい若い女性',
+              voice: 'parcera',
+              voice_caption: '',
               codec_decoder: 'w768-48k',
             },
           },
         },
       };
       render(<CharacterSection {...mockProps} settings={scSettings as any} />);
-      expect(screen.getByText('声の特徴 (voice_caption)')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('ハキハキと明るい若い女性')).toBeInTheDocument();
+      expect(screen.queryByText('指定なし (キャプション生成)')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('新規作成'));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [excited, bright]')).toBeInTheDocument();
+      expect(screen.queryByText(/タグ自由入力/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '落ち着き' }));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [excited, bright, calm]')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '元気' }));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [bright, calm]')).toBeInTheDocument();
     });
   });
 
