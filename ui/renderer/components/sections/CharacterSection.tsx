@@ -181,6 +181,21 @@ export const CharacterSection: React.FC<SectionProps> = ({
               </Select>
             </FieldRow>
           </div>
+          <FieldRow label="反応頻度">
+            <Select
+              value={settings.response_sensitivity || 'medium'}
+              onValueChange={(val) => updateRoot('response_sensitivity', val)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="high">高（よく返事する）</SelectItem>
+                <SelectItem value="medium">中（バランス）</SelectItem>
+                <SelectItem value="low">低（控えめ）</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
         </CardContent>
       </Card>
 

@@ -232,6 +232,7 @@ describe('CharacterSection', () => {
     it('renders user name and calling fields', () => {
       render(<CharacterSection {...mockProps} />);
       expect(screen.getByDisplayValue('テストユーザー')).toBeInTheDocument();
+      expect(screen.getByText('反応頻度')).toBeInTheDocument();
     });
   });
 
