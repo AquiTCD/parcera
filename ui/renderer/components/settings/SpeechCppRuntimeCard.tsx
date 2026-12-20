@@ -26,6 +26,11 @@ interface SpeechRuntimeStatus {
 interface SpeechCppRuntimeCardProps {
   settings: ParceraSettings;
   model?: string;
+  title?: string;
+  modelLabel?: string;
+  fallbackSizeText?: string;
+  startEndpoint?: string;
+  autoStart?: boolean;
   setStatus?: (status: { message: string; type: '' | 'success' | 'error' }) => void;
   onReady?: () => void;
 }
@@ -43,6 +48,11 @@ function formatBytes(bytes?: number | null): string {
 export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   settings,
   model = DEFAULT_MODEL,
+  title = 'speech.cpp ランタイム',
+  modelLabel = 'TTSモデル',
+  fallbackSizeText = '約1.76 GB',
+  startEndpoint = '/speech/start',
+  autoStart = true,
   setStatus,
   onReady,
 }) => {
@@ -132,9 +142,11 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
       }
 
       if (completed) {
-        setProgressLabel('エンジンを起動中...');
-        await fetch(buildServerUrl(port, '/speech/start'), { method: 'POST' }).catch(() => {});
-        setStatus?.({ message: 'speech.cpp のセットアップが完了しました', type: 'success' });
+        if (autoStart) {
+          setProgressLabel('エンジンを起動中...');
+          await fetch(buildServerUrl(port, startEndpoint), { method: 'POST' }).catch(() => {});
+        }
+        setStatus?.({ message: `${title} のセットアップが完了しました`, type: 'success' });
         await fetchStatus();
         onReady?.();
       }
@@ -169,7 +181,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   };
 
   const modelStatus = runtime?.models.find((m) => m.name === model);
-  const sizeText = formatBytes(modelStatus?.size_bytes) || '約1.76 GB';
+  const sizeText = formatBytes(modelStatus?.size_bytes) || fallbackSizeText;
 
   return (
     <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2.5">
@@ -181,7 +193,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
             }`}
           />
           <span className="text-sm font-medium truncate">
-            speech.cpp ランタイム
+            {title}
             {runtime?.ready && runtime.binary_version ? ` (${runtime.binary_version})` : ''}
           </span>
         </div>
@@ -216,7 +228,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
               <div>・speech バイナリ未導入（約7 MB / Apple Silicon Mac）</div>
             )}
             {!modelStatus?.installed && (
-              <div>・TTSモデル `{model}` 未導入（{sizeText}）</div>
+              <div>・{modelLabel} `{model}` 未導入（{sizeText}）</div>
             )}
             {!runtime.platform_supported && (
               <div className="text-amber-500">

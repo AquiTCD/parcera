@@ -92,6 +92,7 @@ export interface STTFallbackSettings {
   cooldown_seconds?: number;
   providers?: {
     faster_whisper?: STTProviderConfig;
+    speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;
     moonshine?: STTProviderConfig;
@@ -105,6 +106,7 @@ export interface STTSettings {
   dictionary?: STTDictionarySettings;    // New field for Whisper tuning
   providers?: {
     faster_whisper?: STTProviderConfig;
+    speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;
     [key: string]: STTProviderConfig | undefined;
@@ -114,6 +116,16 @@ export interface STTSettings {
 
 export interface STTProviderConfig {
   model?: string;
+  model_spec?: string;
+  api_url?: string;
+  engine_path?: string;
+  health_path?: string;
+  model_dir?: string;
+  transcript_mode?: 'verbatim' | 'intended';
+  keywords?: string[];
+  connect_timeout?: number;
+  read_timeout?: number;
+  args?: string[];
   device?: string;
   compute_type?: string;
   whisper_vad_filter?: boolean;
