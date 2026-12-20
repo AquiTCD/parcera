@@ -14,6 +14,7 @@ const FFT_SIZE = 512;
 const SMOOTHING_TIME_CONSTANT = 0.2;
 const SILENCE_AMPLITUDE_FLOOR = 0.001;
 const LOW_FREQ_CUTOFF = 200; // Hz — ignore rumble below this
+const HIGH_FREQ_CUTOFF = 8000; // Hz — cap vowel centroid to 16kHz-equivalent formant range
 
 /**
  * Vowel boundaries in absolute Hz (based on Japanese vowel formant ranges).
@@ -119,11 +120,10 @@ export function connectToAnalyser(source: AudioNode): void {
 export function initAudioContext(): void {
   if (audioContext) return;
   try {
-    // Force 16000Hz for both windows.
-    // AI window: Matches raw TTS PCM from server.
-    // User window: Automatically handles hardware (48k) -> AI (16k) resampling.
-    // This ensures PCM data sent to Python is exactly 16000 samples per second.
-    const sampleRate = state.settings.app?.ai_audio_sample_rate || 16000;
+    // Decouple AI playback (48kHz, matches OBS & speech.cpp) from User mic capture (16kHz for STT).
+    const sampleRate = state.avatarType === 'ai'
+      ? (state.settings.app?.ai_playback_sample_rate || 48000)
+      : (state.settings.app?.ai_audio_sample_rate || 16000);
     const options: AudioContextOptions = {
       sampleRate,
       latencyHint: 'interactive'
@@ -241,7 +241,7 @@ export function getVowel(): Vowel | null {
   for (let i = 0; i < fData.length; i++) {
     const amplitude = Math.pow(10, fData[i] / 20); // dB → linear
     const freq = (i / fData.length) * nyquist;
-    if (freq > LOW_FREQ_CUTOFF) {
+    if (freq > LOW_FREQ_CUTOFF && freq <= HIGH_FREQ_CUTOFF) {
       weightedFreqSum += amplitude * freq;
       totalAmplitude += amplitude;
     }

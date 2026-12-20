@@ -49,6 +49,9 @@ let currentSource: AudioBufferSourceNode | null = null;
 let isProcessingQueue = false;
 
 function flushAudioQueue(): void {
+  if (currentSource || audioQueue.length > 0) {
+    console.warn(`[Parcera] flushAudioQueue cancelled playback (playing=${Boolean(currentSource)}, queued=${audioQueue.length})`);
+  }
   audioQueue.length = 0;
   if (currentSource) {
     try {

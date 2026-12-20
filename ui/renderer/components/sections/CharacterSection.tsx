@@ -11,6 +11,8 @@ import { AvatarColumn } from '../settings/visuals/AvatarColumn';
 import { WindowSettingsSection } from '../settings/WindowSettingsSection';
 import { BreatheAnimationSettings } from '../settings/visuals/BreatheAnimationSettings';
 import { KnowledgePresetsCard } from '../settings/KnowledgePresetsCard';
+import { SpeechCppRuntimeCard } from '../settings/SpeechCppRuntimeCard';
+import { SpeechCppVoiceCard } from '../settings/SpeechCppVoiceCard';
 
 export const CharacterSection: React.FC<SectionProps> = ({
   settings,
@@ -180,6 +182,21 @@ export const CharacterSection: React.FC<SectionProps> = ({
               </Select>
             </FieldRow>
           </div>
+          <FieldRow label="反応頻度">
+            <Select
+              value={settings.response_sensitivity || 'medium'}
+              onValueChange={(val) => updateRoot('response_sensitivity', val)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="high">高（よく返事する）</SelectItem>
+                <SelectItem value="medium">中（バランス）</SelectItem>
+                <SelectItem value="low">低（控えめ）</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
         </CardContent>
       </Card>
 
@@ -217,11 +234,37 @@ export const CharacterSection: React.FC<SectionProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="aivisspeech">AivisSpeech（ローカル推奨）</SelectItem>
+                <SelectItem value="speech_cpp">speech.cpp（Irodori-TTS v5 PDD4・高速）</SelectItem>
                 <SelectItem value="voicevox">VOICEVOX（ローカル）</SelectItem>
                 <SelectItem value="google">Google Cloud TTS</SelectItem>
               </SelectContent>
             </Select>
           </FieldRow>
+
+          {currentTTSProvider === 'speech_cpp' && (
+            <>
+              <SpeechCppRuntimeCard
+                settings={settings}
+                setStatus={setStatus}
+              />
+
+              <SpeechCppVoiceCard
+                settings={settings}
+                defaultSettings={defaultSettings}
+                updateProvider={updateProvider}
+                setStatus={setStatus}
+              />
+
+              <SliderRow
+                label="話速"
+                value={speedScale}
+                min={0.5}
+                max={2}
+                step={0.05}
+                onChange={(val) => updateTTSSettings?.('speedScale', val)}
+              />
+            </>
+          )}
 
           {currentTTSProvider === 'google' && (
             <>

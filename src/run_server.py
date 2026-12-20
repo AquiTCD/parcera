@@ -18,10 +18,12 @@ from aiavatar.sts.models import STSRequest
 from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
 from core.avatar import ParceraAvatarBase
-from core.engine import TTSEngineManager
+from core.engine import TTSEngineManager, build_tts_engine_manager, get_tts_health_path
+from core.speech_runtime import DEFAULT_TTS_MODEL, get_speech_status
 from core.config import load_config_file
 from routers.config_router import create_config_router
 from routers.tts_router import create_tts_router
+from routers.speech_router import create_speech_router
 from routers.twitch_router import create_twitch_router
 from routers.model_router import create_model_router
 from routers.training_router import create_training_router
@@ -207,6 +209,8 @@ class ParceraServer(ParceraAvatarBase):
         self.aiavatar_server.stt = self.stt
         self.aiavatar_server.tts = self.tts
         self.aiavatar_server.vad = self.vad
+        if hasattr(self.aiavatar_server, "sts") and self.aiavatar_server.sts is not None:
+            self.aiavatar_server.sts.tts = self.tts
 
     def apply_runtime_config(self):
         """Apply non-structural settings (prompts, thresholds) to current components."""
@@ -283,11 +287,20 @@ async def lifespan(app: FastAPI):
     provider = tts_cfg.get("provider", "aivisspeech")
     provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
 
-    tts_api_url = provider_cfg.get("api_url", "http://127.0.0.1:10101")
-    tts_engine_path = provider_cfg.get("engine_path")
-
-    if tts_engine_path:
-        parcera_server.tts_engine_manager = TTSEngineManager(tts_engine_path, tts_api_url)
+    if provider == "speech_cpp":
+        status = get_speech_status(provider_cfg, required_models=[DEFAULT_TTS_MODEL])
+        if not status["ready"]:
+            logger.warning(
+                "speech.cpp binary or model is not installed yet; skipping auto-start. "
+                "Install it from Settings -> Character -> speech.cpp."
+            )
+            manager = None
+        else:
+            manager = build_tts_engine_manager(provider, provider_cfg)
+    else:
+        manager = build_tts_engine_manager(provider, provider_cfg)
+    if manager is not None:
+        parcera_server.tts_engine_manager = manager
         await parcera_server.tts_engine_manager.start()
         parcera_server.current_tts_provider = provider
 
@@ -390,10 +403,12 @@ async def health_check():
         tts_cfg = settings.get("tts", {})
         provider = tts_cfg.get("provider", "aivisspeech")
         provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
-        api_url = provider_cfg.get("api_url", "http://127.0.0.1:10101")
+        default_url = "http://127.0.0.1:18080" if provider == "speech_cpp" else "http://127.0.0.1:10101"
+        api_url = provider_cfg.get("api_url", default_url).rstrip("/")
+        health_path = get_tts_health_path(provider, provider_cfg)
 
         async with httpx.AsyncClient() as client:
-            res = await client.get(f"{api_url}/version", timeout=1.0)
+            res = await client.get(f"{api_url}{health_path}", timeout=1.0)
             tts_ok = res.status_code == 200
     except Exception:
         pass
@@ -403,6 +418,7 @@ async def health_check():
 # Register routers
 app.include_router(create_config_router(_get_server))
 app.include_router(create_tts_router(_get_server))
+app.include_router(create_speech_router(_get_server))
 app.include_router(create_twitch_router(_get_server))
 app.include_router(create_model_router(_get_server))
 app.include_router(create_training_router(_get_server))

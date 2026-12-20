@@ -137,6 +137,44 @@ def test_build_tts_voicevox():
         factory.build_tts()
         MockVV.assert_called_once()
 
+
+def test_build_tts_speech_cpp():
+    config = MagicMock()
+    config.verbose = False
+    config.get.return_value = {
+        "provider": "speech_cpp",
+        "settings": {"speedScale": 1.2},
+        "providers": {
+            "speech_cpp": {
+                "api_url": "http://127.0.0.1:18080",
+                "model": "Irodori-TTS-v5-Small-PDD-4step",
+                "voice": "none",
+                "codec_decoder": "w768-48k",
+                "voice_caption": "落ち着いた女性",
+            }
+        },
+    }
+
+    factory = ParceraComponentFactory(config)
+    with patch("src.core.factory.OpenAICompatibleTTS") as MockOAI:
+        factory.build_tts()
+        MockOAI.assert_called_once_with(
+            base_url="http://127.0.0.1:18080",
+            model="Irodori-TTS-v5-Small-PDD-4step",
+            voice="none",
+            response_format="wav",
+            api_key="",
+            speed=1.2,
+            instructions=None,
+            voice_caption="落ち着いた女性",
+            codec_decoder="w768-48k",
+            seed=None,
+            continue_speech=False,
+            continuation_gap_sec=3.5,
+            timeout=30.0,
+            debug=False,
+        )
+
 def test_build_stt_faster_whisper_falls_back_when_not_installed():
     config = MagicMock()
     config.verbose = False

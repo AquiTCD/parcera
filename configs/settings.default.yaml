@@ -144,6 +144,32 @@ tts:
       engine_path: "/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run"
       speaker_id: 3 # ずんだもん (Standard)
 
+    # speech.cpp (Local Metal/GGML OpenAI-compatible server; Irodori-TTS v5 PDD4)
+    speech_cpp:
+      api_url: "http://127.0.0.1:18080"
+      engine_path: "~/Library/Application Support/Parcera/speech/bin/speech"
+      health_path: "/health"
+      model_dir: "~/Library/Application Support/Parcera/speech/models"
+      args:
+        - "serve"
+        - "irodori-tts-v5-pdd4"
+        - "--host"
+        - "127.0.0.1"
+        - "--port"
+        - "18080"
+        - "--codec-decoder"
+        - "w768-48k"
+      model: "Irodori-TTS-v5-Small-PDD-4step"
+      voice: "none"
+      voice_caption: ""
+      instructions: ""
+      codec_decoder: "w768-48k"
+      response_format: "wav"
+      seed: 42
+      continue_speech: false
+      continuation_gap_sec: 3.5
+      api_key: ""
+
     # Google Cloud TTS
     google:
       api_key: ""
@@ -168,7 +194,8 @@ vad:
 app:
   port: 8676 # WebSocket Server Port. Changing this requires an app restart.
   frontend_port: 8677 # HTTP port for tauri-plugin-localhost (OBS Browser Source). Must be port + 1.
-  ai_audio_sample_rate: 16000  # [Hz] Must match TTS engine output sample rate used in Python.
+  ai_audio_sample_rate: 16000  # [Hz] User mic / STT sample rate sent to Python.
+  ai_playback_sample_rate: 48000  # [Hz] AI TTS playback AudioContext sample rate (matches OBS & speech.cpp).
   gpu_acceleration: true # [Boolean] Set false to fix OBS window capture animation freeze on macOS.
   mic_device_id: "default" # "default" or specific media device ID
   windows:

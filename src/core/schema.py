@@ -132,10 +132,40 @@ class GoogleTTSConfig(BaseModel):
     pitch: float = Field(default=0.0)
     volume_gain_db: float = Field(default=0.0)
 
+class SpeechCppConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    api_url: str = Field(default="http://127.0.0.1:18080")
+    engine_path: str = Field(default="~/Library/Application Support/Parcera/speech/bin/speech")
+    health_path: str = Field(default="/health")
+    model_dir: str = Field(default="~/Library/Application Support/Parcera/speech/models")
+    args: List[str] = Field(
+        default_factory=lambda: [
+            "serve",
+            "irodori-tts-v5-pdd4",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18080",
+            "--codec-decoder",
+            "w768-48k",
+        ]
+    )
+    model: str = Field(default="Irodori-TTS-v5-Small-PDD-4step")
+    voice: str = Field(default="none")
+    voice_caption: str = Field(default="")
+    instructions: str = Field(default="")
+    codec_decoder: str = Field(default="w768-48k")
+    response_format: str = Field(default="wav")
+    seed: Optional[int] = Field(default=42)
+    continue_speech: bool = Field(default=False)
+    continuation_gap_sec: float = Field(default=3.5)
+    api_key: str = Field(default="")
+
 class TTSProviders(BaseModel):
     model_config = ConfigDict(extra="allow")
     aivisspeech: AivisSpeechConfig = Field(default_factory=AivisSpeechConfig)
     voicevox: VoicevoxConfig = Field(default_factory=VoicevoxConfig)
+    speech_cpp: SpeechCppConfig = Field(default_factory=SpeechCppConfig)
     google: GoogleTTSConfig = Field(default_factory=GoogleTTSConfig)
 
 class TTSSettings(BaseModel):
@@ -170,6 +200,7 @@ class AppSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
     port: int = Field(default=8676)
     ai_audio_sample_rate: int = Field(default=16000)
+    ai_playback_sample_rate: int = Field(default=48000)
     gpu_acceleration: bool = Field(default=True)
     mic_device_id: str = Field(default="default")
     windows: AppWindows = Field(default_factory=AppWindows)

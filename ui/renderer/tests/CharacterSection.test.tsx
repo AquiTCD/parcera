@@ -232,6 +232,7 @@ describe('CharacterSection', () => {
     it('renders user name and calling fields', () => {
       render(<CharacterSection {...mockProps} />);
       expect(screen.getByDisplayValue('テストユーザー')).toBeInTheDocument();
+      expect(screen.getByText('反応頻度')).toBeInTheDocument();
     });
   });
 
@@ -262,6 +263,59 @@ describe('CharacterSection', () => {
       render(<CharacterSection {...mockProps} />);
       expect(screen.queryByText(/エンジンのAPI URL/)).not.toBeInTheDocument();
       expect(screen.queryByText(/エンジン起動パス/)).not.toBeInTheDocument();
+    });
+
+    it('renders speech_cpp voice selector and hides voice_caption when a preset is selected', () => {
+      const scSettings = {
+        ...dummySettings,
+        tts: {
+          ...dummySettings.tts,
+          provider: 'speech_cpp',
+          providers: {
+            speech_cpp: {
+              voice: 'parcera',
+              voice_caption: '',
+              codec_decoder: 'w768-48k',
+            },
+          },
+        },
+      };
+      render(<CharacterSection {...mockProps} settings={scSettings as any} />);
+      expect(screen.getByText('固定ボイス (.voice.gguf)')).toBeInTheDocument();
+      expect(screen.getByText('新規作成')).toBeInTheDocument();
+      expect(screen.getByText('まだボイスがありません。「新規作成」から固定ボイスを作成してください。')).toBeInTheDocument();
+      expect(screen.queryByText('削除')).not.toBeInTheDocument();
+      expect(screen.queryByText('デコーダー (codec_decoder)')).not.toBeInTheDocument();
+      expect(screen.queryByText('声の特徴 (voice_caption)')).not.toBeInTheDocument();
+    });
+
+    it('opens wizard with multi-select tag chips and no free-text tag or none option', () => {
+      const scSettings = {
+        ...dummySettings,
+        tts: {
+          ...dummySettings.tts,
+          provider: 'speech_cpp',
+          providers: {
+            speech_cpp: {
+              voice: 'parcera',
+              voice_caption: '',
+              codec_decoder: 'w768-48k',
+            },
+          },
+        },
+      };
+      render(<CharacterSection {...mockProps} settings={scSettings as any} />);
+      expect(screen.queryByText('指定なし (キャプション生成)')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('新規作成'));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [excited, bright]')).toBeInTheDocument();
+      expect(screen.queryByText(/タグ自由入力/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '落ち着き' }));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [excited, bright, calm]')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '元気' }));
+      expect(screen.getByText('テンションタグ（複数選択OK）: [bright, calm]')).toBeInTheDocument();
+      expect(screen.getByText('声の特徴（年齢と性別を入れて短め推奨）')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('高い声で明るい10代の女性')).toHaveValue('');
+      expect(screen.getByText(/ちょうど良い/)).toBeInTheDocument();
     });
   });
 

@@ -47,7 +47,8 @@ async def test_tts_duration_estimation(server):
 
     # We use a known string to verify the real calculate_weight integration
     # "テスト" -> Weight 3.0
-    # Expected duration: (3.0 / 6.0) + 1.0 = 0.5 + 1.0 = 1.5
+    # Matches configs/system_vitals.yaml (chars_per_second: 4.5, buffer_latency: 2.0)
+    # Expected duration: (3.0 / 4.5) + 2.0 = 2.6666...
 
     sts_response = MagicMock()
     sts_response.type = "final"
@@ -62,4 +63,4 @@ async def test_tts_duration_estimation(server):
     args, kwargs = server.set_busy.call_args
     assert args[0] == session_id
     assert args[1] == True
-    assert kwargs["timeout"] == pytest.approx(1.5)
+    assert kwargs["timeout"] == pytest.approx((3.0 / 4.5) + 2.0)

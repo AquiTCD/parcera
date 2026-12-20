@@ -11,8 +11,8 @@ sensitivity_presets:
 
 # TTS Busy Duration Estimation parameters
 tts_timing:
-  chars_per_second: 6.0
-  buffer_latency: 1.0
+  chars_per_second: 4.5
+  buffer_latency: 2.0
 
 # Animation & Visual timings (Lower level constants)
 avatars:

@@ -179,9 +179,15 @@ def create_config_router(get_server):
                     "Server restart is recommended for core engine changes."
                 )
             else:
-                # Pick up minor config changes (e.g. speaker_id, style) for the ACTIVE provider
+                # Pick up minor config changes (e.g. speaker_id, style, voice_caption, codec_decoder) for the ACTIVE provider
+                old_tts = getattr(server, "tts", None)
                 server.tts = server.factory.build_tts()
                 server._sync_to_server()
+                if old_tts is not None and hasattr(old_tts, "close"):
+                    try:
+                        await old_tts.close()
+                    except Exception as close_err:
+                        logger.warning(f"Failed to close previous TTS client: {close_err}")
 
             logger.info(f"Config sync completed (Restart Required: {restart_required})")
             return {
