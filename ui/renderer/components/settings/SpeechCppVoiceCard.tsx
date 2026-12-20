@@ -109,10 +109,10 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
 }) => {
   const port = settings.app?.port || DEFAULT_PORT;
   const sc = settings.tts?.providers?.speech_cpp;
-  const activeVoice = sc?.voice && sc.voice !== 'none' ? sc.voice : 'parcera';
-  const isPresetSelected = Boolean(activeVoice);
+  const activeVoice = sc?.voice && sc.voice !== 'none' ? sc.voice : '';
 
   const [voices, setVoices] = useState<SavedVoice[]>([]);
+  const isPresetSelected = Boolean(activeVoice && voices.some((v) => v.name === activeVoice));
   const [wizardOpen, setWizardOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [caption, setCaption] = useState('');
@@ -164,15 +164,30 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
     }
   };
 
+  const restartSpeechServer = async (args?: string[]): Promise<boolean> => {
+    try {
+      const res = await fetch(buildServerUrl(port, '/speech/start'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(args ? { args } : {}),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+
   const handleSelectVoice = (val: string) => {
     const found = voices.find((v) => v.name === val);
     const currentArgs = Array.isArray(sc?.args) ? sc.args : Array.isArray(defaultSettings?.tts?.providers?.speech_cpp?.args) ? defaultSettings.tts.providers.speech_cpp.args : ['serve', 'irodori-tts-v5-pdd4', '--host', '127.0.0.1', '--port', '18080', '--codec-decoder', 'w768-48k'];
     if (found) {
-      updateProvider('tts', 'speech_cpp', 'args', upsertAddVoiceArg(currentArgs, found.name, found.path));
+      const nextArgs = upsertAddVoiceArg(currentArgs, found.name, found.path);
+      updateProvider('tts', 'speech_cpp', 'args', nextArgs);
+      void restartSpeechServer(nextArgs);
     }
     updateProvider('tts', 'speech_cpp', 'voice', val);
     updateProvider('tts', 'speech_cpp', 'voice_caption', '');
-    setStatus?.({ message: `ボイス「${val}」を選択しました（反映には再起動が必要です）`, type: 'success' });
+    setStatus?.({ message: `ボイス「${val}」を反映しました`, type: 'success' });
   };
 
   const handleDeleteVoice = async () => {
@@ -189,10 +204,12 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
         return;
       }
       const currentArgs = Array.isArray(sc?.args) ? sc.args : [];
-      updateProvider('tts', 'speech_cpp', 'args', removeAddVoiceArg(currentArgs, activeVoice));
-      updateProvider('tts', 'speech_cpp', 'voice', 'parcera');
+      const nextArgs = removeAddVoiceArg(currentArgs, activeVoice);
+      updateProvider('tts', 'speech_cpp', 'args', nextArgs);
+      updateProvider('tts', 'speech_cpp', 'voice', '');
+      await restartSpeechServer(nextArgs);
       await fetchVoices();
-      setStatus?.({ message: `ボイス「${activeVoice}」を削除しました`, type: 'success' });
+      setStatus?.({ message: `ボイス「${activeVoice}」を削除・反映しました`, type: 'success' });
     } finally {
       setBusy(false);
     }
@@ -256,8 +273,9 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       setCandidates([]);
       setNewName('');
       setWizardOpen(false);
+      await restartSpeechServer(data.args);
       await fetchVoices();
-      setStatus?.({ message: `ボイス「${data.name}」を保存しました（再起動後に反映されます）`, type: 'success' });
+      setStatus?.({ message: `ボイス「${data.name}」を保存・反映しました`, type: 'success' });
     } finally {
       setBusy(false);
     }
@@ -277,23 +295,31 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       <div className="flex items-end gap-2">
         <div className="flex-1">
           <div className="text-sm font-medium mb-1">固定ボイス (.voice.gguf)</div>
-          <Select value={activeVoice} onValueChange={handleSelectVoice}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {voices.length === 0 && (
-                <SelectItem value={activeVoice}>{activeVoice}</SelectItem>
-              )}
-              {voices.map((v) => (
-                <SelectItem key={v.name} value={v.name}>
-                  {v.name} ({Math.max(1, Math.round(v.size_bytes / 1024))} KB)
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {voices.length === 0 ? (
+            <div className="rounded-md border border-dashed border-border/80 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+              まだボイスがありません。「新規作成」から固定ボイスを作成してください。
+            </div>
+          ) : (
+            <Select value={activeVoice || undefined} onValueChange={handleSelectVoice}>
+              <SelectTrigger>
+                <SelectValue placeholder="ボイスを選択..." />
+              </SelectTrigger>
+              <SelectContent>
+                {voices.map((v) => (
+                  <SelectItem key={v.name} value={v.name}>
+                    {v.name} ({Math.max(1, Math.round(v.size_bytes / 1024))} KB)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
-        <Button variant="outline" size="sm" onClick={() => setWizardOpen((o) => !o)} disabled={busy}>
+        <Button
+          variant={voices.length === 0 ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setWizardOpen((o) => !o)}
+          disabled={busy}
+        >
           新規作成
         </Button>
         {isPresetSelected && (

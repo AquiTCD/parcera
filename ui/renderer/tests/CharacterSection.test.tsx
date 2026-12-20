@@ -283,7 +283,8 @@ describe('CharacterSection', () => {
       render(<CharacterSection {...mockProps} settings={scSettings as any} />);
       expect(screen.getByText('固定ボイス (.voice.gguf)')).toBeInTheDocument();
       expect(screen.getByText('新規作成')).toBeInTheDocument();
-      expect(screen.getByText('削除')).toBeInTheDocument();
+      expect(screen.getByText('まだボイスがありません。「新規作成」から固定ボイスを作成してください。')).toBeInTheDocument();
+      expect(screen.queryByText('削除')).not.toBeInTheDocument();
       expect(screen.queryByText('デコーダー (codec_decoder)')).not.toBeInTheDocument();
       expect(screen.queryByText('声の特徴 (voice_caption)')).not.toBeInTheDocument();
     });
