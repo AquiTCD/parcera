@@ -19,9 +19,11 @@ from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
 from core.avatar import ParceraAvatarBase
 from core.engine import TTSEngineManager, build_tts_engine_manager, get_tts_health_path
+from core.speech_runtime import DEFAULT_TTS_MODEL, get_speech_status
 from core.config import load_config_file
 from routers.config_router import create_config_router
 from routers.tts_router import create_tts_router
+from routers.speech_router import create_speech_router
 from routers.twitch_router import create_twitch_router
 from routers.model_router import create_model_router
 from routers.training_router import create_training_router
@@ -285,7 +287,18 @@ async def lifespan(app: FastAPI):
     provider = tts_cfg.get("provider", "aivisspeech")
     provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
 
-    manager = build_tts_engine_manager(provider, provider_cfg)
+    if provider == "speech_cpp":
+        status = get_speech_status(provider_cfg, required_models=[DEFAULT_TTS_MODEL])
+        if not status["ready"]:
+            logger.warning(
+                "speech.cpp binary or model is not installed yet; skipping auto-start. "
+                "Install it from Settings -> Character -> speech.cpp."
+            )
+            manager = None
+        else:
+            manager = build_tts_engine_manager(provider, provider_cfg)
+    else:
+        manager = build_tts_engine_manager(provider, provider_cfg)
     if manager is not None:
         parcera_server.tts_engine_manager = manager
         await parcera_server.tts_engine_manager.start()
@@ -405,6 +418,7 @@ async def health_check():
 # Register routers
 app.include_router(create_config_router(_get_server))
 app.include_router(create_tts_router(_get_server))
+app.include_router(create_speech_router(_get_server))
 app.include_router(create_twitch_router(_get_server))
 app.include_router(create_model_router(_get_server))
 app.include_router(create_training_router(_get_server))
