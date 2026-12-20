@@ -11,6 +11,7 @@ import { AvatarColumn } from '../settings/visuals/AvatarColumn';
 import { WindowSettingsSection } from '../settings/WindowSettingsSection';
 import { BreatheAnimationSettings } from '../settings/visuals/BreatheAnimationSettings';
 import { KnowledgePresetsCard } from '../settings/KnowledgePresetsCard';
+import { SpeechCppRuntimeCard } from '../settings/SpeechCppRuntimeCard';
 import { SpeechCppVoiceCard } from '../settings/SpeechCppVoiceCard';
 
 export const CharacterSection: React.FC<SectionProps> = ({
@@ -242,6 +243,11 @@ export const CharacterSection: React.FC<SectionProps> = ({
 
           {currentTTSProvider === 'speech_cpp' && (
             <>
+              <SpeechCppRuntimeCard
+                settings={settings}
+                setStatus={setStatus}
+              />
+
               <SpeechCppVoiceCard
                 settings={settings}
                 defaultSettings={defaultSettings}
