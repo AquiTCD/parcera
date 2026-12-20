@@ -64,8 +64,15 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   const [progressLabel, setProgressLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const hasLoadedRef = useRef(false);
 
   const fetchStatus = useCallback(async () => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -76,17 +83,32 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
         throw new Error(`HTTP ${res.status}`);
       }
       const data: SpeechRuntimeStatus = await res.json();
+      if (!mountedRef.current) return;
+      hasLoadedRef.current = true;
       setRuntime(data);
     } catch (e: any) {
+      if (!mountedRef.current) return;
       setErrorMsg(e?.message || '状態確認に失敗しました');
+      if (!hasLoadedRef.current) {
+        retryTimerRef.current = setTimeout(() => {
+          void fetchStatus();
+        }, 2000);
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [port, model]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    hasLoadedRef.current = false;
     void fetchStatus();
     return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       abortRef.current?.abort();
     };
   }, [fetchStatus]);

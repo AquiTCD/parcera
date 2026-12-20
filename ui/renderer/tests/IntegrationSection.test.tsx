@@ -174,4 +174,98 @@ describe('IntegrationSection', () => {
       expect(screen.getByText(/有効期限/)).toBeInTheDocument();
     });
   });
+
+  describe('コメント読み上げ', () => {
+    it('shows speech.cpp requirement notice when provider is not speech_cpp', () => {
+      render(<IntegrationSection {...mockProps} />);
+      expect(screen.getByText(/コメント読み上げは TTS エンジンに/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'テスト読み上げ' })).toBeDisabled();
+    });
+
+    it('calls POST /twitch/test-tts without requiring Twitch auth when speech_cpp is active', async () => {
+      const updateTwitchTTSSettings = vi.fn();
+      const speechSettings = {
+        ...dummySettings,
+        tts: {
+          provider: 'speech_cpp',
+          providers: {
+            speech_cpp: {
+              voice: 'ai_voice',
+              args: ['serve', 'irodori-tts-v5-pdd4'],
+            },
+          },
+        },
+        twitch: {
+          ...dummySettings.twitch,
+          tts: {
+            enabled: true,
+            voice: 'reader_voice',
+            output_mode: 'auto',
+          },
+        },
+      };
+
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url.includes('/tts/voices')) {
+          return { ok: true, json: async () => ({ voices: [] }) };
+        }
+        if (url.includes('/twitch/tts-status')) {
+          return { ok: true, json: async () => ({ obs_connected: true, chat_connected: true }) };
+        }
+        if (url.includes('/twitch/test-tts')) {
+          return { ok: true, json: async () => ({ success: true, queued: true }) };
+        }
+        if (url.includes('/config/obs-tts-html-path')) {
+          return { ok: true, json: async () => ({ file_uri: 'file:///tmp/obs-tts.html' }) };
+        }
+        return { ok: true, json: async () => ({}) };
+      });
+      global.fetch = fetchMock as any;
+      Object.assign(navigator, {
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+
+      render(
+        <IntegrationSection
+          {...mockProps}
+          settings={speechSettings as any}
+          defaultSettings={speechSettings as any}
+          updateTwitchTTSSettings={updateTwitchTTSSettings}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('チャット接続済み')).toBeInTheDocument();
+        expect(screen.getByText('OBS 読み上げ接続済み')).toBeInTheDocument();
+        expect(screen.getByText('話速')).toBeInTheDocument();
+        expect(screen.getByText('file:///tmp/obs-tts.html')).toBeInTheDocument();
+      });
+
+      const testBtn = screen.getByRole('button', { name: 'テスト読み上げ' });
+      expect(testBtn).not.toBeDisabled();
+      testBtn.click();
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          'http://127.0.0.1:8676/twitch/test-tts',
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('"settings_override"'),
+          })
+        );
+      });
+
+      const callsBeforeCopy = fetchMock.mock.calls.filter(([u]) =>
+        String(u).includes('/config/obs-tts-html-path')
+      ).length;
+      screen.getByRole('button', { name: 'コピー' }).click();
+      await waitFor(() => {
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith('file:///tmp/obs-tts.html');
+      });
+      const callsAfterCopy = fetchMock.mock.calls.filter(([u]) =>
+        String(u).includes('/config/obs-tts-html-path')
+      ).length;
+      expect(callsAfterCopy).toBe(callsBeforeCopy);
+    });
+  });
 });

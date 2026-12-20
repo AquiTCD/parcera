@@ -37,6 +37,7 @@ class TwitchClient:
 
         # Callbacks
         self.on_message_callback: Optional[Callable] = None
+        self.on_tts_message_callback: Optional[Callable] = None
         self.on_event_callback: Optional[Callable] = None
 
         # State and Filtering
@@ -56,11 +57,15 @@ class TwitchClient:
 
     def update_settings(self, wake_word: Optional[str] = None, ignored_users: Optional[List[str]] = None, ng_words: Optional[List[str]] = None):
         """Update filtering settings dynamically."""
-        if wake_word:
-            compiled = self._compile_regex(wake_word, "wake word")
-            if compiled:
-                self.wake_word_pattern = compiled
-                logger.info(f"Twitch wake word updated: {wake_word}")
+        if wake_word is not None:
+            if wake_word == "":
+                self.wake_word_pattern = None
+                logger.info("Twitch wake word cleared.")
+            else:
+                compiled = self._compile_regex(wake_word, "wake word")
+                if compiled:
+                    self.wake_word_pattern = compiled
+                    logger.info(f"Twitch wake word updated: {wake_word}")
 
         if ng_words is not None:
             self.ng_words_patterns = []
@@ -101,13 +106,14 @@ class TwitchClient:
             logger.error(f"Failed to initialize Twitch client: {e}")
             return False
 
-    async def start_chat(self, on_message: Callable):
+    async def start_chat(self, on_message: Callable, on_tts_message: Optional[Callable] = None):
         """Connect to Twitch IRC and start listening for messages."""
         if not self.twitch:
             logger.error("Twitch client not initialized. Cannot start chat.")
             return False
 
         self.on_message_callback = on_message
+        self.on_tts_message_callback = on_tts_message
 
         try:
             if self.chat:
@@ -262,13 +268,26 @@ class TwitchClient:
 
     async def _on_chat_message(self, msg: ChatMessage):
         if msg.user.name.lower() in self.ignored_users:
+            logger.debug(f"Twitch Chat ignored user: {msg.user.name}")
             return
 
         for pattern in self.ng_words_patterns:
             if pattern.search(msg.text):
+                logger.debug(f"Twitch Chat filtered by NG word ({pattern.pattern}): {msg.user.name}")
                 return
 
         text = msg.text
+        display_name = getattr(msg.user, "display_name", None) or msg.user.name
+        emotes = getattr(msg, "emotes", None)
+        logger.info(f"Twitch Chat received: <{display_name}> {text}")
+
+        # Dispatch to comment TTS BEFORE wake_word check so all non-NG comments are read.
+        if self.on_tts_message_callback:
+            try:
+                await self.on_tts_message_callback(display_name, text, emotes)
+            except Exception as e:
+                logger.error(f"Twitch TTS callback error: {e}", exc_info=True)
+
         if self.wake_word_pattern:
             if not self.wake_word_pattern.search(text):
                 return
@@ -276,7 +295,7 @@ class TwitchClient:
         logger.info(f"Twitch Message matched: {msg.user.name}: {text}")
 
         if self.on_message_callback:
-            await self.on_message_callback(msg.user.display_name, text)
+            await self.on_message_callback(display_name, text)
 
     async def _on_token_refresh(self, access_token: str, refresh_token: str):
         logger.info("Twitch access token refreshed.")

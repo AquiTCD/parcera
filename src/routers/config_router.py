@@ -31,12 +31,12 @@ def _strip_credentials(settings: dict) -> dict:
     return safe
 
 
-def _find_obs_html() -> Path:
-    """Locate obs.html: bundled next to this file (production) or in ui/public (dev)."""
-    bundled = Path(__file__).parent.parent / "static" / "obs.html"
+def _find_obs_html(filename: str = "obs.html") -> Path:
+    """Locate an OBS HTML file: bundled next to this file (production) or in ui/public (dev)."""
+    bundled = Path(__file__).parent.parent / "static" / filename
     if bundled.exists():
         return bundled
-    dev_path = Path(__file__).parent.parent.parent / "ui" / "public" / "obs.html"
+    dev_path = Path(__file__).parent.parent.parent / "ui" / "public" / filename
     if dev_path.exists():
         return dev_path
     return bundled  # let the caller handle the missing-file error
@@ -81,7 +81,19 @@ def create_config_router(get_server):
         even before Parcera's HTTP server is running.  The JS retry loops then
         handle connecting to the WebSocket once Parcera starts.
         """
-        path = _find_obs_html()
+        path = _find_obs_html("obs.html")
+        return {"file_uri": path.as_uri()}
+
+    @router.get("/obs-tts.html", response_class=HTMLResponse)
+    async def obs_tts_page():
+        """Serve the standalone OBS Twitch comment TTS audio-only browser source."""
+        path = _find_obs_html("obs-tts.html")
+        return HTMLResponse(content=path.read_text(encoding="utf-8"))
+
+    @router.get("/obs-tts-html-path")
+    async def obs_tts_html_path():
+        """Return the file:// URI for obs-tts.html (survives OBS starting before Parcera)."""
+        path = _find_obs_html("obs-tts.html")
         return {"file_uri": path.as_uri()}
 
     @router.get("/obs-asset/{avatar_type}/{filename}")

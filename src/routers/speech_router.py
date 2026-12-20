@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 # Single-flight guard so concurrent TTS/STT downloads cannot corrupt shared bin/models dirs.
 _INSTALL_LOCK = threading.Lock()
+_SPEECH_START_LOCK = asyncio.Lock()
 
 
 def _resolve_paths(provider_cfg: dict) -> tuple[Path, Path]:
@@ -139,25 +140,26 @@ def create_speech_router(get_server):
     @router.post("/start")
     async def speech_start(req: Optional[SpeechStartRequest] = Body(default=None)):
         """Start (or restart) the managed speech.cpp TTS server if configured as active TTS."""
-        server = get_server()
-        tts_cfg = server.config.settings.get("tts", {})
-        provider_cfg = dict(tts_cfg.get("providers", {}).get("speech_cpp", {}))
-        if req and req.args is not None:
-            provider_cfg["args"] = list(req.args)
-        status = await asyncio.to_thread(get_speech_status, provider_cfg, [DEFAULT_TTS_MODEL])
-        if not status["ready"]:
-            raise HTTPException(status_code=400, detail="speech.cpp binary or model is not installed.")
-        if tts_cfg.get("provider") != "speech_cpp":
-            return {"started": False, "reason": "speech_cpp is not the active TTS provider"}
-        if server.tts_engine_manager:
-            await server.tts_engine_manager.stop()
-        manager = build_tts_engine_manager("speech_cpp", provider_cfg)
-        if manager is None:
-            raise HTTPException(status_code=400, detail="Failed to build TTSEngineManager for speech_cpp.")
-        server.tts_engine_manager = manager
-        await manager.start()
-        server.current_tts_provider = "speech_cpp"
-        return {"started": True}
+        async with _SPEECH_START_LOCK:
+            server = get_server()
+            tts_cfg = server.config.settings.get("tts", {})
+            provider_cfg = dict(tts_cfg.get("providers", {}).get("speech_cpp", {}))
+            if req and req.args is not None:
+                provider_cfg["args"] = list(req.args)
+            status = await asyncio.to_thread(get_speech_status, provider_cfg, [DEFAULT_TTS_MODEL])
+            if not status["ready"]:
+                raise HTTPException(status_code=400, detail="speech.cpp binary or model is not installed.")
+            if tts_cfg.get("provider") != "speech_cpp":
+                return {"started": False, "reason": "speech_cpp is not the active TTS provider"}
+            if server.tts_engine_manager:
+                await server.tts_engine_manager.stop()
+            manager = build_tts_engine_manager("speech_cpp", provider_cfg)
+            if manager is None:
+                raise HTTPException(status_code=400, detail="Failed to build TTSEngineManager for speech_cpp.")
+            server.tts_engine_manager = manager
+            await manager.start()
+            server.current_tts_provider = "speech_cpp"
+            return {"started": True}
 
     @router.post("/stt/start")
     async def speech_stt_start(req: Optional[SpeechStartRequest] = Body(default=None)):

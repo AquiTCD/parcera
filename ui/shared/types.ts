@@ -36,6 +36,24 @@ export interface KnowledgePreset {
   content: string;
 }
 
+export type TwitchTTSOutputMode = 'auto' | 'obs_only' | 'app_only';
+
+export interface TwitchTTSSettings {
+  enabled?: boolean;
+  voice?: string;
+  speed?: number | null;
+  output_mode?: TwitchTTSOutputMode;
+  read_user_name?: boolean;
+  name_format?: string;
+  max_chars?: number;
+  truncation_suffix?: string;
+  replace_urls?: boolean;
+  url_replacement?: string;
+  ignore_commands?: boolean;
+  strip_emotes?: boolean;
+  max_queue_size?: number;
+}
+
 export interface TwitchSettings {
   enabled?: boolean;
   client_id?: string;
@@ -52,6 +70,7 @@ export interface TwitchSettings {
   user_cooldown?: number;
   max_queue_size?: number;
   queue_expiry_seconds?: number;
+  tts?: TwitchTTSSettings;
 }
 
 export interface LLMFallbackSettings {
@@ -256,12 +275,13 @@ export type AvatarType = 'user' | 'ai';
 
 /** Messages sent from the Python AI server via WebSocket */
 export type ServerMessage =
-  | { type: 'start' }
-  | { type: 'thinking'; text: string }
-  | { type: 'chunk'; audio_data: string }
-  | { type: 'stop' }
-  | { type: 'final'; text?: string }
-  | { type: 'error'; metadata?: Record<string, unknown> };
+  | { type: 'start'; utterance_id?: string }
+  | { type: 'thinking'; text: string; utterance_id?: string }
+  | { type: 'chunk'; audio_data: string; utterance_id?: string }
+  | { type: 'stop'; utterance_id?: string }
+  | { type: 'final'; text?: string; utterance_id?: string }
+  | { type: 'error'; metadata?: Record<string, unknown>; utterance_id?: string }
+  | { type: 'twitch_tts_play'; utterance_id: string; audio_data: string; text?: string };
 
 /** Log message from the Python sidecar process */
 export interface SidecarLogMessage {

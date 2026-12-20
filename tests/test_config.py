@@ -65,3 +65,42 @@ def test_config_loads_knowledge_presets():
                 assert presets[0]["content"] == "バーンアウトしたら攻める"
                 assert config.get("active_knowledge_preset_id") == "sf6"
 
+
+def test_twitch_tts_settings_defaults_and_compat():
+    from pydantic import ValidationError
+    from src.core.schema import ParceraSettings, TwitchTTSSettings
+
+    settings = ParceraSettings()
+    tts = settings.twitch.tts
+    assert tts.enabled is False
+    assert tts.voice == ""
+    assert tts.speed is None
+    assert tts.output_mode == "auto"
+    assert tts.read_user_name is True
+    assert tts.name_format == "{user}さん、{text}"
+    assert tts.max_chars == 80
+    assert tts.truncation_suffix == "以下略"
+    assert tts.replace_urls is True
+    assert tts.url_replacement == "URL省略"
+    assert tts.ignore_commands is True
+    assert tts.strip_emotes is True
+    assert tts.max_queue_size == 20
+
+    # extra="allow" preserves unknown future fields
+    extra_tts = TwitchTTSSettings(future_flag=True)
+    assert extra_tts.model_extra == {"future_flag": True}
+
+    # invalid output_mode fails validation
+    with pytest.raises(ValidationError):
+        TwitchTTSSettings(output_mode="invalid_mode")
+
+    # backward compatibility: legacy YAML without twitch.tts still validates cleanly
+    legacy_yaml = "twitch:\n  enabled: true\n  wake_word: パルセラ\n"
+    with patch("builtins.open", mock_open(read_data=legacy_yaml)):
+        with patch("os.path.exists", return_value=True):
+            with patch("os.path.getmtime", return_value=123.456):
+                config = ParceraConfig(settings_path="test_settings.yaml")
+                assert config.get("twitch", {}).get("enabled") is True
+                assert config.get("twitch", {}).get("tts", {}).get("output_mode") == "auto"
+                assert config.get("twitch", {}).get("tts", {}).get("max_queue_size") == 20
+

@@ -122,3 +122,39 @@ async def test_commit_voice_preview_cleans_up_temp_dir(tmp_path: Path):
         str(session_dir / "cand_1.wav"),
         str(out_voice),
     )
+
+
+def test_delete_voice_router_blocks_referenced_voices():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.routers.tts_router import create_tts_router
+
+    server = MagicMock()
+    server.config.settings = {
+        "tts": {"providers": {"speech_cpp": {"voice": "ai_voice"}}},
+        "twitch": {"tts": {"voice": "reader_voice"}},
+    }
+    app = FastAPI()
+    app.include_router(create_tts_router(lambda: server))
+    client = TestClient(app)
+
+    with patch("src.routers.tts_router.delete_voice") as mock_del:
+        r_ai = client.delete("/tts/voices/ai_voice")
+        assert r_ai.status_code == 409
+        r_ai_ws = client.delete("/tts/voices/%20ai_voice%20")
+        assert r_ai_ws.status_code == 409
+        r_tw = client.delete("/tts/voices/reader_voice")
+        assert r_tw.status_code == 409
+        mock_del.assert_not_called()
+
+    with patch("src.routers.tts_router.delete_voice", return_value=True) as mock_del:
+        r_ok = client.delete("/tts/voices/unused_voice")
+        assert r_ok.status_code == 200
+        mock_del.assert_called_once()
+
+
+def test_speech_router_serializes_concurrent_starts():
+    import asyncio
+    from src.routers import speech_router
+
+    assert isinstance(speech_router._SPEECH_START_LOCK, asyncio.Lock)
