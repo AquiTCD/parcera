@@ -311,6 +311,9 @@ describe('CharacterSection', () => {
       expect(screen.getByText('テンションタグ（複数選択OK）: [excited, bright, calm]')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: '元気' }));
       expect(screen.getByText('テンションタグ（複数選択OK）: [bright, calm]')).toBeInTheDocument();
+      expect(screen.getByText('声の特徴（年齢と性別を入れて短め推奨）')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('高い声で明るい10代の女性')).toHaveValue('');
+      expect(screen.getByText(/ちょうど良い/)).toBeInTheDocument();
     });
   });
 

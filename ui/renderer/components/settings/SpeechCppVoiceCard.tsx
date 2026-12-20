@@ -17,6 +17,17 @@ interface PreviewCandidate {
   audio_base64: string;
 }
 
+const DEFAULT_PREVIEW_TEXT = 'こんにちは！今日もよろしくね。どんなことでも気軽に話しかけてみて！';
+
+function getPreviewTextStatus(len: number): { label: string; colorClass: string; pct: number } {
+  const pct = Math.min(100, Math.round((len / 60) * 100));
+  if (len === 0) return { label: '未入力（デフォルト文を使用）', colorClass: 'bg-muted-foreground/40', pct: 0 };
+  if (len < 15) return { label: `短め（${len}文字・推奨15〜60）`, colorClass: 'bg-amber-500', pct };
+  if (len <= 60) return { label: `ちょうど良い（${len}文字）`, colorClass: 'bg-emerald-500', pct };
+  if (len <= 120) return { label: `やや長め（${len}文字・推奨15〜60）`, colorClass: 'bg-amber-500', pct: 100 };
+  return { label: `長すぎ（${len}文字・120文字以内推奨）`, colorClass: 'bg-destructive', pct: 100 };
+}
+
 const TAG_OPTIONS = [
   { label: '元気', value: 'excited' },
   { label: '明るい', value: 'bright' },
@@ -104,7 +115,8 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
   const [voices, setVoices] = useState<SavedVoice[]>([]);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [newName, setNewName] = useState('');
-  const [caption, setCaption] = useState('ハキハキと明るい若い女性');
+  const [caption, setCaption] = useState('');
+  const [previewText, setPreviewText] = useState(DEFAULT_PREVIEW_TEXT);
   const [selectedTags, setSelectedTags] = useState<string[]>(['excited', 'bright']);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<PreviewCandidate[]>([]);
@@ -113,6 +125,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const composedTag = selectedTags.length > 0 ? `[${selectedTags.join(', ')}]` : '';
+  const previewStatus = getPreviewTextStatus(previewText.trim().length);
 
   const toggleTag = (val: string) => {
     setSelectedTags((prev) =>
@@ -196,7 +209,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       const res = await fetch(buildServerUrl(port, '/tts/voices/preview'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voice_caption: caption, tag: composedTag, count: 3 }),
+        body: JSON.stringify({ voice_caption: caption, tag: composedTag, text: previewText, count: 3 }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -342,12 +355,31 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
           </div>
 
           <div>
-            <div className="text-xs text-muted-foreground mb-1">声の特徴（短め推奨）</div>
+            <div className="text-xs text-muted-foreground mb-1">声の特徴（年齢と性別を入れて短め推奨）</div>
             <Input
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
-              placeholder="ハキハキと明るい若い女性"
+              placeholder="高い声で明るい10代の女性"
             />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>試聴用セリフ</span>
+              <span>{previewStatus.label}</span>
+            </div>
+            <Input
+              value={previewText}
+              onChange={(e) => setPreviewText(e.target.value)}
+              maxLength={150}
+              placeholder={DEFAULT_PREVIEW_TEXT}
+            />
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full transition-all ${previewStatus.colorClass}`}
+                style={{ width: `${previewStatus.pct}%` }}
+              />
+            </div>
           </div>
 
           <div className="flex gap-2">
