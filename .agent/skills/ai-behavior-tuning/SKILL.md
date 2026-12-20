@@ -1,3 +1,8 @@
+---
+name: ai-behavior-tuning
+description: Real-time interaction and persona tuning guide for STT -> LLM -> TTS dialogue pipelines.
+---
+
 # Skill: Real-time Interaction & Persona Tuning
 
 このスキルは、STT (聞き取り) → LLM (思考) → TTS (発話) というパイプラインを持つリアルタイム対話エージェントにおいて、キャラクターの「実在感」と「挙動の自然さ」を最適化するためのエンジニアリング手法を定義する。
