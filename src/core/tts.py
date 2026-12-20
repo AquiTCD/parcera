@@ -2,6 +2,7 @@ import asyncio
 import httpx
 import logging
 from typing import Optional, Dict, Any
+from aiavatar.sts.tts.base import SpeechSynthesizer
 from aiavatar.sts.tts.voicevox import VoicevoxSpeechSynthesizer
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,96 @@ class FineTunedVoicevoxTTS(VoicevoxSpeechSynthesizer):
                     break
             except Exception as e:
                 logger.error(f"TTS Unexpected Error: {str(e)}", exc_info=True)
+                break
+
+        return b""
+
+
+class OpenAICompatibleTTS(SpeechSynthesizer):
+    """Thin TTS client for OpenAI-compatible POST /v1/audio/speech servers (e.g. speech.cpp)."""
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str = "Irodori-TTS-v5-Small-PDD-4step",
+        voice: str = "none",
+        response_format: str = "wav",
+        api_key: str = "",
+        speed: Optional[float] = None,
+        instructions: Optional[str] = None,
+        voice_caption: Optional[str] = None,
+        codec_decoder: Optional[str] = None,
+        timeout: float = 30.0,
+        debug: bool = False,
+    ):
+        super().__init__(timeout=timeout, debug=debug)
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.voice = voice
+        self.response_format = response_format
+        self.api_key = api_key
+        self.speed = speed
+        self.instructions = instructions
+        self.voice_caption = voice_caption
+        self.codec_decoder = codec_decoder
+
+    def _build_payload(self, text: str) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "input": text,
+            "voice": self.voice,
+            "response_format": self.response_format,
+        }
+        if self.speed is not None:
+            payload["speed"] = self.speed
+        if self.instructions:
+            payload["instructions"] = self.instructions
+        if self.voice_caption:
+            payload["voice_caption"] = self.voice_caption
+        if self.codec_decoder:
+            payload["codec_decoder"] = self.codec_decoder
+        return payload
+
+    def _build_headers(self) -> Dict[str, str]:
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    async def synthesize(
+        self,
+        text: str,
+        style_info: Optional[Dict[str, Any]] = None,
+        language: Optional[str] = None,
+    ) -> bytes:
+        if not text or not text.strip():
+            return b""
+
+        url = f"{self.base_url}/v1/audio/speech"
+        payload = self._build_payload(text)
+        headers = self._build_headers()
+        logger.info(f"TTS (OpenAI-compatible): Synthesizing: {text}")
+
+        for attempt in range(3):
+            try:
+                res = await self.http_client.post(url, json=payload, headers=headers)
+                res.raise_for_status()
+                return res.content
+            except (httpx.ConnectError, httpx.LocalProtocolError) as e:
+                if attempt < 2:
+                    logger.warning(
+                        f"TTS (OpenAI-compatible): Connection failed ({e}). Retrying in 1s... ({attempt+1}/3)"
+                    )
+                    await asyncio.sleep(1)
+                    continue
+                logger.error(f"TTS (OpenAI-compatible) Error after retries: {e}")
+                break
+            except httpx.TimeoutException as e:
+                # Do not retry read timeouts: local GPU servers would queue duplicate inference.
+                logger.error(f"TTS (OpenAI-compatible) Timeout: {e}")
+                break
+            except Exception as e:
+                logger.error(f"TTS (OpenAI-compatible) Unexpected Error: {e}", exc_info=True)
                 break
 
         return b""

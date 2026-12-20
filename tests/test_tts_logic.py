@@ -1,7 +1,7 @@
 import pytest
 import httpx
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.core.tts import FineTunedVoicevoxTTS
+from src.core.tts import FineTunedVoicevoxTTS, OpenAICompatibleTTS
 
 @pytest.fixture
 def tts():
@@ -126,3 +126,102 @@ async def test_tts_unexpected_error(tts):
         result = await tts.synthesize("こんにちは")
         assert result == b""
         assert mock_client.post.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_openai_tts_synthesize_success():
+    tts = OpenAICompatibleTTS(
+        base_url="http://127.0.0.1:18080/",
+        model="Irodori-TTS-v5-Small-PDD-4step",
+        voice="none",
+        codec_decoder="w768-48k",
+        voice_caption="落ち着いた女性",
+        speed=1.1,
+    )
+    mock_res = MagicMock()
+    mock_res.status_code = 200
+    mock_res.content = b"RIFFfakewav"
+    mock_res.raise_for_status = MagicMock()
+
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    tts.http_client.post.return_value = mock_res
+
+    result = await tts.synthesize("こんにちは")
+    assert result == b"RIFFfakewav"
+
+    args, kwargs = tts.http_client.post.call_args
+    assert args[0] == "http://127.0.0.1:18080/v1/audio/speech"
+    assert kwargs["json"] == {
+        "model": "Irodori-TTS-v5-Small-PDD-4step",
+        "input": "こんにちは",
+        "voice": "none",
+        "response_format": "wav",
+        "speed": 1.1,
+        "voice_caption": "落ち着いた女性",
+        "codec_decoder": "w768-48k",
+    }
+    assert "Authorization" not in kwargs["headers"]
+
+
+@pytest.mark.anyio
+async def test_openai_tts_skips_whitespace_and_omits_empty_optionals():
+    tts = OpenAICompatibleTTS(base_url="http://127.0.0.1:18080", api_key="secret")
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+
+    assert await tts.synthesize("   \n\t ") == b""
+    assert tts.http_client.post.call_count == 0
+
+    mock_res = MagicMock(content=b"wav", raise_for_status=MagicMock())
+    tts.http_client.post.return_value = mock_res
+    assert await tts.synthesize("テスト") == b"wav"
+
+    _, kwargs = tts.http_client.post.call_args
+    assert kwargs["headers"]["Authorization"] == "Bearer secret"
+    assert "instructions" not in kwargs["json"]
+    assert "voice_caption" not in kwargs["json"]
+    assert "codec_decoder" not in kwargs["json"]
+    assert "speed" not in kwargs["json"]
+
+
+@pytest.mark.anyio
+async def test_openai_tts_does_not_retry_read_timeout():
+    tts = OpenAICompatibleTTS(base_url="http://127.0.0.1:18080")
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    tts.http_client.post.side_effect = httpx.ReadTimeout("timeout")
+
+    with patch("asyncio.sleep", return_value=None):
+        result = await tts.synthesize("こんにちは")
+
+    assert result == b""
+    assert tts.http_client.post.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_openai_tts_retries_connect_error():
+    tts = OpenAICompatibleTTS(base_url="http://127.0.0.1:18080")
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_ok = MagicMock(content=b"ok_wav", raise_for_status=MagicMock())
+    tts.http_client.post.side_effect = [
+        httpx.ConnectError("down"),
+        mock_ok,
+    ]
+
+    with patch("asyncio.sleep", return_value=None):
+        result = await tts.synthesize("こんにちは")
+
+    assert result == b"ok_wav"
+    assert tts.http_client.post.call_count == 2
+
+
+@pytest.mark.anyio
+async def test_openai_tts_raises_for_http_status_without_retry():
+    tts = OpenAICompatibleTTS(base_url="http://127.0.0.1:18080")
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    req = httpx.Request("POST", "http://127.0.0.1:18080/v1/audio/speech")
+    res = httpx.Response(404, request=req)
+    mock_res = MagicMock()
+    mock_res.raise_for_status.side_effect = httpx.HTTPStatusError("404", request=req, response=res)
+    tts.http_client.post.return_value = mock_res
+
+    assert await tts.synthesize("こんにちは") == b""
+    assert tts.http_client.post.call_count == 1
