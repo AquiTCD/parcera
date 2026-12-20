@@ -8,7 +8,7 @@ import os
 import httpx
 from fastapi import APIRouter
 
-from core.engine import TTSEngineManager, resolve_engine_path
+from core.engine import build_tts_engine_manager, resolve_engine_path
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,9 @@ def create_tts_router(get_server):
         api_url = provider_cfg.get("api_url")
         engine_path = resolve_engine_path(provider_cfg.get("engine_path"))
 
+        if provider == "speech_cpp":
+            return []
+
         if not api_url:
             return {"status": "error", "message": f"No api_url for {provider}"}
 
@@ -44,7 +47,9 @@ def create_tts_router(get_server):
             # 2. If not running, and we have an engine_path, start it briefly
             if engine_path and os.path.exists(engine_path):
                 logger.info(f"Probing speakers for {provider}: Starting engine temporarily...")
-                temp_manager = TTSEngineManager(engine_path, api_url)
+                temp_manager = build_tts_engine_manager(provider, provider_cfg)
+                if temp_manager is None:
+                    return {"status": "error", "message": "Engine not running and no engine_path configured."}
                 await temp_manager.start()
 
                 async with httpx.AsyncClient() as client:

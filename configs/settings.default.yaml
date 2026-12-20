@@ -144,6 +144,29 @@ tts:
       engine_path: "/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run"
       speaker_id: 3 # ずんだもん (Standard)
 
+    # speech.cpp (Local Metal/GGML OpenAI-compatible server; Irodori-TTS v5 PDD4)
+    speech_cpp:
+      api_url: "http://127.0.0.1:18080"
+      engine_path: "~/.local/share/parcera/speech.cpp/build/speech"
+      health_path: "/health"
+      model_dir: "~/.local/share/parcera/models"
+      args:
+        - "serve"
+        - "irodori-tts-v5-pdd4"
+        - "--host"
+        - "127.0.0.1"
+        - "--port"
+        - "18080"
+        - "--codec-decoder"
+        - "w768-48k"
+      model: "Irodori-TTS-v5-Small-PDD-4step"
+      voice: "none"
+      voice_caption: ""
+      instructions: ""
+      codec_decoder: "w768-48k"
+      response_format: "wav"
+      api_key: ""
+
     # Google Cloud TTS
     google:
       api_key: ""

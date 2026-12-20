@@ -132,10 +132,37 @@ class GoogleTTSConfig(BaseModel):
     pitch: float = Field(default=0.0)
     volume_gain_db: float = Field(default=0.0)
 
+class SpeechCppConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    api_url: str = Field(default="http://127.0.0.1:18080")
+    engine_path: str = Field(default="~/.local/share/parcera/speech.cpp/build/speech")
+    health_path: str = Field(default="/health")
+    model_dir: str = Field(default="~/.local/share/parcera/models")
+    args: List[str] = Field(
+        default_factory=lambda: [
+            "serve",
+            "irodori-tts-v5-pdd4",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18080",
+            "--codec-decoder",
+            "w768-48k",
+        ]
+    )
+    model: str = Field(default="Irodori-TTS-v5-Small-PDD-4step")
+    voice: str = Field(default="none")
+    voice_caption: str = Field(default="")
+    instructions: str = Field(default="")
+    codec_decoder: str = Field(default="w768-48k")
+    response_format: str = Field(default="wav")
+    api_key: str = Field(default="")
+
 class TTSProviders(BaseModel):
     model_config = ConfigDict(extra="allow")
     aivisspeech: AivisSpeechConfig = Field(default_factory=AivisSpeechConfig)
     voicevox: VoicevoxConfig = Field(default_factory=VoicevoxConfig)
+    speech_cpp: SpeechCppConfig = Field(default_factory=SpeechCppConfig)
     google: GoogleTTSConfig = Field(default_factory=GoogleTTSConfig)
 
 class TTSSettings(BaseModel):

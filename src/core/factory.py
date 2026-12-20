@@ -10,7 +10,7 @@ from core.config import ParceraConfig
 from core.stt import NoOpRecognizer
 from core.optional_packages import is_installed
 from core.platform_utils import IS_WINDOWS
-from core.tts import FineTunedVoicevoxTTS
+from core.tts import FineTunedVoicevoxTTS, OpenAICompatibleTTS
 from core.gemini import FixedGeminiService
 from core.wrappers import ParceraLLMWrapper, ParceraSTTWrapper
 from core.filters import ResponseWeightFilter
@@ -241,6 +241,26 @@ class ParceraComponentFactory:
                 base_url=base_url,
                 speaker_id=speaker_id,
                 settings=tts_settings
+            )
+
+        elif provider == "speech_cpp":
+            sc_cfg = providers.get("speech_cpp", {})
+            raw_speed = sc_cfg.get("speed")
+            if raw_speed is None:
+                raw_speed = tts_settings.get("speedScale")
+            speed = float(raw_speed) if raw_speed is not None else None
+            return OpenAICompatibleTTS(
+                base_url=sc_cfg.get("api_url", "http://127.0.0.1:18080"),
+                model=sc_cfg.get("model", "Irodori-TTS-v5-Small-PDD-4step"),
+                voice=sc_cfg.get("voice", "none"),
+                response_format=sc_cfg.get("response_format", "wav"),
+                api_key=sc_cfg.get("api_key", ""),
+                speed=speed,
+                instructions=sc_cfg.get("instructions") or None,
+                voice_caption=sc_cfg.get("voice_caption") or None,
+                codec_decoder=sc_cfg.get("codec_decoder") or None,
+                timeout=float(sc_cfg.get("timeout", 30.0)),
+                debug=self.config.verbose,
             )
 
         elif provider == "google":

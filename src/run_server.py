@@ -18,7 +18,7 @@ from aiavatar.sts.models import STSRequest
 from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
 from core.avatar import ParceraAvatarBase
-from core.engine import TTSEngineManager
+from core.engine import TTSEngineManager, build_tts_engine_manager, get_tts_health_path
 from core.config import load_config_file
 from routers.config_router import create_config_router
 from routers.tts_router import create_tts_router
@@ -283,11 +283,9 @@ async def lifespan(app: FastAPI):
     provider = tts_cfg.get("provider", "aivisspeech")
     provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
 
-    tts_api_url = provider_cfg.get("api_url", "http://127.0.0.1:10101")
-    tts_engine_path = provider_cfg.get("engine_path")
-
-    if tts_engine_path:
-        parcera_server.tts_engine_manager = TTSEngineManager(tts_engine_path, tts_api_url)
+    manager = build_tts_engine_manager(provider, provider_cfg)
+    if manager is not None:
+        parcera_server.tts_engine_manager = manager
         await parcera_server.tts_engine_manager.start()
         parcera_server.current_tts_provider = provider
 
@@ -390,10 +388,12 @@ async def health_check():
         tts_cfg = settings.get("tts", {})
         provider = tts_cfg.get("provider", "aivisspeech")
         provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
-        api_url = provider_cfg.get("api_url", "http://127.0.0.1:10101")
+        default_url = "http://127.0.0.1:18080" if provider == "speech_cpp" else "http://127.0.0.1:10101"
+        api_url = provider_cfg.get("api_url", default_url).rstrip("/")
+        health_path = get_tts_health_path(provider, provider_cfg)
 
         async with httpx.AsyncClient() as client:
-            res = await client.get(f"{api_url}/version", timeout=1.0)
+            res = await client.get(f"{api_url}{health_path}", timeout=1.0)
             tts_ok = res.status_code == 200
     except Exception:
         pass
