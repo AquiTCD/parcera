@@ -155,6 +155,25 @@ class ParceraComponentFactory:
                 logger.warning(f"STT: Failed to load Moonshine model: {e}")
                 return NoOpRecognizer(debug=self.config.verbose)
 
+        if provider == "speech_cpp":
+            from core.stt import SpeechCppRecognizer
+            sc_cfg = providers.get("speech_cpp", {})
+            raw_keywords = sc_cfg.get("keywords")
+            keywords = [str(k) for k in raw_keywords] if isinstance(raw_keywords, list) else []
+            sample_rate = int(self.config.get("app", {}).get("ai_audio_sample_rate", 16000))
+            return SpeechCppRecognizer(
+                api_url=sc_cfg.get("api_url", "http://127.0.0.1:18081"),
+                model=sc_cfg.get("model", "Haas-ja-v1.5"),
+                language=sc_cfg.get("language", "ja"),
+                transcript_mode=sc_cfg.get("transcript_mode") or "intended",
+                keywords=keywords,
+                sample_rate=sample_rate,
+                connect_timeout=float(sc_cfg.get("connect_timeout", 2.0)),
+                read_timeout=float(sc_cfg.get("read_timeout", 6.0)),
+                on_recognized_callback=on_recognized_callback,
+                debug=self.config.verbose,
+            )
+
         if provider == "google":
             google_cfg = providers.get("google", {})
             api_key = google_cfg.get("api_key")

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from typing import AsyncGenerator, Callable, Optional, List, Dict, Any
+import httpx
 from aiavatar.sts.llm import LLMService
 
 logger = logging.getLogger(__name__)
@@ -15,13 +16,18 @@ _FALLBACK_ERROR_MARKERS = (
     "too many requests",
     "timeout",
     "timed out",
+    "500",
+    "502",
     "503",
     "overloaded",
+    "connection refused",
 )
 
 
 def _is_fallback_trigger(exc: Exception) -> bool:
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (429, 500, 502, 503):
         return True
     msg = str(exc).lower()
     return any(marker in msg for marker in _FALLBACK_ERROR_MARKERS)
