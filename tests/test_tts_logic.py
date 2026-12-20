@@ -225,3 +225,77 @@ async def test_openai_tts_raises_for_http_status_without_retry():
 
     assert await tts.synthesize("こんにちは") == b""
     assert tts.http_client.post.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_openai_tts_seed_and_continuation_chaining():
+    import base64
+    tts = OpenAICompatibleTTS(
+        base_url="http://127.0.0.1:18080",
+        seed=42,
+        continue_speech=True,
+        continuation_gap_sec=3.5,
+    )
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    tts.http_client.post.side_effect = [
+        MagicMock(content=b"wav_dot", raise_for_status=MagicMock()),
+        MagicMock(content=b"wav_chunk_1", raise_for_status=MagicMock()),
+        MagicMock(content=b"wav_chunk_2", raise_for_status=MagicMock()),
+    ]
+
+    # Warmup punctuation should not seed continuation state
+    assert await tts.synthesize("。") == b"wav_dot"
+    assert await tts.synthesize("おはよう！") == b"wav_chunk_1"
+    first_payload = tts.http_client.post.call_args_list[1].kwargs["json"]
+    assert first_payload["seed"] == 42
+    assert "original_audio" not in first_payload
+
+    # Second consecutive chunk should continue from chunk 1
+    assert await tts.synthesize("今日もいい天気だね。") == b"wav_chunk_2"
+    second_payload = tts.http_client.post.call_args_list[2].kwargs["json"]
+    assert second_payload["original_audio"] == base64.b64encode(b"wav_chunk_1").decode("ascii")
+    assert second_payload["original_text"] == "おはよう！"
+
+
+@pytest.mark.anyio
+async def test_openai_tts_continuation_resets_after_gap():
+    tts = OpenAICompatibleTTS(
+        base_url="http://127.0.0.1:18080",
+        continue_speech=True,
+        continuation_gap_sec=1.0,
+    )
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    tts.http_client.post.side_effect = [
+        MagicMock(content=b"wav_1", raise_for_status=MagicMock()),
+        MagicMock(content=b"wav_2", raise_for_status=MagicMock()),
+    ]
+
+    with patch("src.core.tts.time.monotonic", side_effect=[10.0, 12.5, 12.6]):
+        await tts.synthesize("前の発話")
+        await tts.synthesize("新しい発話")
+
+    second_payload = tts.http_client.post.call_args_list[1].kwargs["json"]
+    assert "original_audio" not in second_payload
+    assert "original_text" not in second_payload
+
+
+@pytest.mark.anyio
+async def test_openai_tts_drops_continuation_on_http_error():
+    tts = OpenAICompatibleTTS(
+        base_url="http://127.0.0.1:18080",
+        continue_speech=True,
+    )
+    tts.http_client = AsyncMock(spec=httpx.AsyncClient)
+    req = httpx.Request("POST", "http://127.0.0.1:18080/v1/audio/speech")
+    res = httpx.Response(400, request=req)
+    bad_res = MagicMock()
+    bad_res.raise_for_status.side_effect = httpx.HTTPStatusError("400", request=req, response=res)
+    tts.http_client.post.side_effect = [
+        MagicMock(content=b"wav_1", raise_for_status=MagicMock()),
+        bad_res,
+    ]
+
+    assert await tts.synthesize("チャンク1") == b"wav_1"
+    assert await tts.synthesize("チャンク2") == b""
+    assert tts._last_audio_b64 is None
+    assert tts._last_text is None

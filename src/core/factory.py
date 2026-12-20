@@ -249,6 +249,8 @@ class ParceraComponentFactory:
             if raw_speed is None:
                 raw_speed = tts_settings.get("speedScale")
             speed = float(raw_speed) if raw_speed is not None else None
+            raw_seed = sc_cfg.get("seed")
+            seed = int(raw_seed) if raw_seed is not None else None
             return OpenAICompatibleTTS(
                 base_url=sc_cfg.get("api_url", "http://127.0.0.1:18080"),
                 model=sc_cfg.get("model", "Irodori-TTS-v5-Small-PDD-4step"),
@@ -259,6 +261,9 @@ class ParceraComponentFactory:
                 instructions=sc_cfg.get("instructions") or None,
                 voice_caption=sc_cfg.get("voice_caption") or None,
                 codec_decoder=sc_cfg.get("codec_decoder") or None,
+                seed=seed,
+                continue_speech=bool(sc_cfg.get("continue_speech", True)),
+                continuation_gap_sec=float(sc_cfg.get("continuation_gap_sec", 3.5)),
                 timeout=float(sc_cfg.get("timeout", 30.0)),
                 debug=self.config.verbose,
             )

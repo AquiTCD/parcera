@@ -156,6 +156,9 @@ class SpeechCppConfig(BaseModel):
     instructions: str = Field(default="")
     codec_decoder: str = Field(default="w768-48k")
     response_format: str = Field(default="wav")
+    seed: Optional[int] = Field(default=42)
+    continue_speech: bool = Field(default=True)
+    continuation_gap_sec: float = Field(default=3.5)
     api_key: str = Field(default="")
 
 class TTSProviders(BaseModel):

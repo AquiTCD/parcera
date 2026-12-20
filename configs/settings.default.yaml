@@ -165,6 +165,9 @@ tts:
       instructions: ""
       codec_decoder: "w768-48k"
       response_format: "wav"
+      seed: 42
+      continue_speech: true
+      continuation_gap_sec: 3.5
       api_key: ""
 
     # Google Cloud TTS
