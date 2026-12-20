@@ -68,6 +68,39 @@ def build_tts_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
     )
 
 
+def build_stt_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTSEngineManager"]:
+    """Build a dedicated EngineManager for a local STT server (e.g. speech.cpp on port 18081)."""
+    if provider != "speech_cpp":
+        return None
+    engine_path = resolve_engine_path(provider_cfg.get("engine_path"))
+    if not engine_path:
+        return None
+    api_url = provider_cfg.get("api_url", "http://127.0.0.1:18081")
+    health_path = provider_cfg.get("health_path") or "/health"
+    parsed = urlparse(api_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = str(parsed.port or 18081)
+    model_spec = provider_cfg.get("model_spec") or "haas-ja-v1.5"
+    raw_args = provider_cfg.get("args")
+    if isinstance(raw_args, list) and raw_args:
+        args = [str(a) for a in raw_args]
+    else:
+        args = ["serve", model_spec, "--host", host, "--port", port]
+
+    env: Optional[Dict[str, str]] = None
+    model_dir = resolve_engine_path(provider_cfg.get("model_dir"))
+    if model_dir:
+        env = {"SPEECH_MODEL_DIR": model_dir}
+
+    return TTSEngineManager(
+        engine_path,
+        api_url,
+        health_path=health_path,
+        args=args,
+        env=env,
+    )
+
+
 class TTSEngineManager:
     def __init__(
         self,
@@ -112,7 +145,7 @@ class TTSEngineManager:
             return
         try:
             out = subprocess.check_output(
-                ["lsof", "-ti", f"tcp:{port}"],
+                ["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
                 text=True,
                 stderr=subprocess.DEVNULL,
             ).strip()

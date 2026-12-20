@@ -19,9 +19,10 @@ from typing import List, Optional
 class SpeechStartRequest(BaseModel):
     args: Optional[List[str]] = None
 
-from core.engine import build_tts_engine_manager
+from core.engine import build_stt_engine_manager, build_tts_engine_manager
 from core.speech_runtime import (
     DEFAULT_SPEECH_CPP_VERSION,
+    DEFAULT_STT_MODEL,
     DEFAULT_TTS_MODEL,
     default_speech_binary_path,
     default_speech_models_dir,
@@ -34,6 +35,9 @@ from core.speech_runtime import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Single-flight guard so concurrent TTS/STT downloads cannot corrupt shared bin/models dirs.
+_INSTALL_LOCK = threading.Lock()
 
 
 def _resolve_paths(provider_cfg: dict) -> tuple[Path, Path]:
@@ -53,7 +57,7 @@ def create_speech_router(get_server):
         provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
         try:
             spec = validate_model_spec(model)
-            return get_speech_status(provider_cfg, required_models=[spec])
+            return await asyncio.to_thread(get_speech_status, provider_cfg, [spec])
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -78,6 +82,15 @@ def create_speech_router(get_server):
                 loop.call_soon_threadsafe(queue.put_nowait, payload)
 
             def _worker() -> None:
+                if not _INSTALL_LOCK.acquire(blocking=False):
+                    emit({
+                        "step": "error",
+                        "progress": -1,
+                        "status": "error",
+                        "error": "Another speech.cpp download is already in progress.",
+                    })
+                    loop.call_soon_threadsafe(queue.put_nowait, None)
+                    return
                 try:
                     status = get_speech_status(provider_cfg, required_models=[spec])
                     if not status["binary_installed"]:
@@ -109,6 +122,7 @@ def create_speech_router(get_server):
                     logger.error(f"speech.cpp install error: {e}")
                     emit({"step": "error", "progress": -1, "status": "error", "error": str(e)})
                 finally:
+                    _INSTALL_LOCK.release()
                     loop.call_soon_threadsafe(queue.put_nowait, None)
 
             thread = threading.Thread(target=_worker, daemon=True)
@@ -124,13 +138,13 @@ def create_speech_router(get_server):
 
     @router.post("/start")
     async def speech_start(req: Optional[SpeechStartRequest] = Body(default=None)):
-        """Start (or restart) the managed speech.cpp server if configured as active TTS."""
+        """Start (or restart) the managed speech.cpp TTS server if configured as active TTS."""
         server = get_server()
         tts_cfg = server.config.settings.get("tts", {})
         provider_cfg = dict(tts_cfg.get("providers", {}).get("speech_cpp", {}))
         if req and req.args is not None:
             provider_cfg["args"] = list(req.args)
-        status = get_speech_status(provider_cfg, required_models=[DEFAULT_TTS_MODEL])
+        status = await asyncio.to_thread(get_speech_status, provider_cfg, [DEFAULT_TTS_MODEL])
         if not status["ready"]:
             raise HTTPException(status_code=400, detail="speech.cpp binary or model is not installed.")
         if tts_cfg.get("provider") != "speech_cpp":
@@ -145,16 +159,49 @@ def create_speech_router(get_server):
         server.current_tts_provider = "speech_cpp"
         return {"started": True}
 
+    @router.post("/stt/start")
+    async def speech_stt_start(req: Optional[SpeechStartRequest] = Body(default=None)):
+        """Start (or restart) the dedicated speech.cpp STT server if configured as active STT."""
+        server = get_server()
+        stt_cfg = server.config.settings.get("stt", {})
+        provider_cfg = dict(stt_cfg.get("providers", {}).get("speech_cpp", {}))
+        if req and req.args is not None:
+            provider_cfg["args"] = list(req.args)
+        model_spec = provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
+        status = await asyncio.to_thread(get_speech_status, provider_cfg, [model_spec])
+        if not status["ready"]:
+            raise HTTPException(status_code=400, detail=f"speech.cpp binary or STT model '{model_spec}' is not installed.")
+        if stt_cfg.get("provider") != "speech_cpp":
+            return {"started": False, "reason": "speech_cpp is not the active STT provider"}
+        if getattr(server, "stt_engine_manager", None):
+            await server.stt_engine_manager.stop()
+        manager = build_stt_engine_manager("speech_cpp", provider_cfg)
+        if manager is None:
+            raise HTTPException(status_code=400, detail="Failed to build STT engine manager for speech_cpp.")
+        server.stt_engine_manager = manager
+        await manager.start()
+        server.current_stt_provider = "speech_cpp"
+        return {"started": True}
+
     @router.delete("/models/{model_spec}")
     async def speech_delete_model(model_spec: str):
         server = get_server()
         provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
         bin_path, model_dir = _resolve_paths(provider_cfg)
         try:
-            if server.current_tts_provider == "speech_cpp" and server.tts_engine_manager:
+            spec_base = model_spec.split(":", 1)[0]
+            if spec_base == DEFAULT_TTS_MODEL and server.current_tts_provider == "speech_cpp" and server.tts_engine_manager:
                 await server.tts_engine_manager.stop()
                 server.tts_engine_manager = None
-            return remove_speech_model(model_spec, binary_path=bin_path, model_dir=model_dir)
+            stt_model_spec = server.config.settings.get("stt", {}).get("providers", {}).get("speech_cpp", {}).get("model_spec") or DEFAULT_STT_MODEL
+            if (
+                spec_base == stt_model_spec.split(":", 1)[0]
+                and server.current_stt_provider == "speech_cpp"
+                and getattr(server, "stt_engine_manager", None)
+            ):
+                await server.stt_engine_manager.stop()
+                server.stt_engine_manager = None
+            return await asyncio.to_thread(remove_speech_model, model_spec, bin_path, model_dir)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         except FileNotFoundError as e:
@@ -172,7 +219,10 @@ def create_speech_router(get_server):
             if server.current_tts_provider == "speech_cpp" and server.tts_engine_manager:
                 await server.tts_engine_manager.stop()
                 server.tts_engine_manager = None
-            return remove_speech_binary(binary_path=bin_path)
+            if server.current_stt_provider == "speech_cpp" and getattr(server, "stt_engine_manager", None):
+                await server.stt_engine_manager.stop()
+                server.stt_engine_manager = None
+            return await asyncio.to_thread(remove_speech_binary, bin_path)
         except Exception as e:
             logger.error(f"Failed to remove speech binary: {e}")
             raise HTTPException(status_code=500, detail=str(e))

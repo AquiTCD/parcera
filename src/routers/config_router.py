@@ -188,6 +188,8 @@ def create_config_router(get_server):
                         await old_tts.close()
                     except Exception as close_err:
                         logger.warning(f"Failed to close previous TTS client: {close_err}")
+                # Also reload STT so keywords / transcript_mode / api_url edits take effect without restart.
+                server.reload_stt()
 
             logger.info(f"Config sync completed (Restart Required: {restart_required})")
             return {

@@ -18,8 +18,13 @@ from aiavatar.sts.models import STSRequest
 from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
 from core.avatar import ParceraAvatarBase
-from core.engine import TTSEngineManager, build_tts_engine_manager, get_tts_health_path
-from core.speech_runtime import DEFAULT_TTS_MODEL, get_speech_status
+from core.engine import (
+    TTSEngineManager,
+    build_stt_engine_manager,
+    build_tts_engine_manager,
+    get_tts_health_path,
+)
+from core.speech_runtime import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, get_speech_status
 from core.config import load_config_file
 from routers.config_router import create_config_router
 from routers.tts_router import create_tts_router
@@ -77,6 +82,7 @@ class ParceraServer(ParceraAvatarBase):
         super().__init__()
         self.config.setup_logging()
         self.tts_engine_manager = None
+        self.stt_engine_manager = None
         self._warmup_task: Optional[asyncio.Task] = None
         self._twitch_task: Optional[asyncio.Task] = None
         self.mic_analyzer: Optional[MicAnalyzer] = None
@@ -164,12 +170,21 @@ class ParceraServer(ParceraAvatarBase):
         await self.controller.on_response(aiavatar_response, sts_response)
 
     def reload_stt(self):
-        """Re-initialize STT component. Useful after a model is downloaded."""
+        """Re-initialize STT component. Useful after a model is downloaded or settings change."""
         logger.info("Reloading STT component...")
+        old_stt = getattr(self, "stt", None)
+        old_wrapped = getattr(old_stt, "wrapped", None)
         # Refresh config to pick up any changes
         self.config.refresh()
         self.stt = self.factory.build_stt(is_busy_handler=self._is_ai_busy_check)
+        self.current_stt_provider = self.config.get("stt", {}).get("provider", "moonshine")
         self._sync_to_server()
+        if old_wrapped is not None and hasattr(old_wrapped, "close"):
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(old_wrapped.close())
+            except RuntimeError:
+                pass
         logger.info(f"STT reloaded. New type: {type(self.stt).__name__}")
 
     async def reload_llm(self):
@@ -304,6 +319,25 @@ async def lifespan(app: FastAPI):
         await parcera_server.tts_engine_manager.start()
         parcera_server.current_tts_provider = provider
 
+    stt_cfg = settings.get("stt", {})
+    stt_provider = stt_cfg.get("provider", "moonshine")
+    stt_provider_cfg = stt_cfg.get("providers", {}).get(stt_provider, {})
+    if stt_provider == "speech_cpp":
+        stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
+        stt_status = get_speech_status(stt_provider_cfg, required_models=[stt_model_spec])
+        if not stt_status["ready"]:
+            logger.warning(
+                f"speech.cpp binary or STT model '{stt_model_spec}' is not installed yet; skipping auto-start. "
+                "Install it from Settings -> Advanced -> STT."
+            )
+            stt_manager = None
+        else:
+            stt_manager = build_stt_engine_manager(stt_provider, stt_provider_cfg)
+        if stt_manager is not None:
+            parcera_server.stt_engine_manager = stt_manager
+            await parcera_server.stt_engine_manager.start()
+            parcera_server.current_stt_provider = stt_provider
+
     logger.info("LIFESPAN: Applying final runtime configuration and syncing Twitch...")
     parcera_server.apply_runtime_config()
 
@@ -361,6 +395,14 @@ async def lifespan(app: FastAPI):
     await parcera_server.cleanup()
     if parcera_server.tts_engine_manager:
         await parcera_server.tts_engine_manager.stop()
+    if parcera_server.stt_engine_manager:
+        await parcera_server.stt_engine_manager.stop()
+    old_wrapped_stt = getattr(getattr(parcera_server, "stt", None), "wrapped", None)
+    if old_wrapped_stt is not None and hasattr(old_wrapped_stt, "close"):
+        try:
+            await old_wrapped_stt.close()
+        except Exception:
+            pass
 
 
 
