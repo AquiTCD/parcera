@@ -15,7 +15,13 @@ class InteractionController:
         self.avatar = avatar
         self.config = config
 
-    async def on_recognized(self, session_id: str, text: str, is_filtered: bool = False) -> bool:
+    async def on_recognized(
+        self,
+        session_id: str,
+        text: str,
+        is_filtered: bool = False,
+        send_thinking: bool = True,
+    ) -> bool:
         """Callback handled after STT processing.
 
         Returns True if the utterance was accepted and the STS pipeline should
@@ -57,7 +63,7 @@ class InteractionController:
             self.avatar.aiavatar_server.merge_request_threshold = dynamic_threshold
 
             # Send 'thinking' signal to WebSocket clients
-            if session_id in self.avatar.aiavatar_server.websockets:
+            if send_thinking and session_id in self.avatar.aiavatar_server.websockets:
                 ws = self.avatar.aiavatar_server.websockets[session_id]
                 try:
                     await ws.send_json({

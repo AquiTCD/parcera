@@ -55,6 +55,8 @@ class PlaybackCoordinator:
     playback order strictly matches arrival order regardless of synthesis speed.
     """
 
+    _is_playback_coordinator: bool = True
+
     def __init__(self, safety_margin_sec: float = 2.5, default_timeout_sec: float = 10.0):
         self.safety_margin_sec = safety_margin_sec
         self.default_timeout_sec = default_timeout_sec

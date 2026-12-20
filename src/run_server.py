@@ -9,9 +9,9 @@ from dataclasses import dataclass
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
-from typing import Optional
+from typing import Any, List, Optional, Tuple
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from aiavatar.adapter.websocket.server import AIAvatarWebSocketServer
 from aiavatar.sts.models import STSRequest
@@ -34,10 +34,12 @@ from routers.model_router import create_model_router
 from routers.training_router import create_training_router
 from routers.optional_packages_router import create_optional_packages_router
 from services.twitch_service import TwitchService
+from services.twitch_tts_service import TwitchTTSService
 from services.training_service import TrainingService
 
 from core.interaction import InteractionController
 from core.mic_analyzer import MicAnalyzer
+from core.playback_coordinator import PlaybackCoordinator
 from core.constants import TWITCH_SESSION_ID, DEFAULT_UVICORN_PORT, DEFAULT_UVICORN_HOST
 
 
@@ -89,6 +91,9 @@ class ParceraServer(ParceraAvatarBase):
 
         # Interaction Controller (Orchestrates the pipeline)
         self.controller = InteractionController(self, self.config)
+        self.playback_coordinator = PlaybackCoordinator()
+        self._tts_ws: Optional[WebSocket] = None
+        self.twitch_tts_service = TwitchTTSService(self)
         self.twitch_service = TwitchService(self)
 
         # Teacher LLM for Training
@@ -156,6 +161,21 @@ class ParceraServer(ParceraAvatarBase):
         # causing a double on_recognized invocation alongside the explicit call in _handle_stt_audio.
         self.aiavatar_server.on_response(self.controller.on_response)
 
+        async def _on_ws_request(request):
+            if request.type == "playback_done":
+                meta = request.metadata or {}
+                utterance_id = meta.get("utterance_id")
+                if utterance_id:
+                    self.playback_coordinator.notify_done(str(utterance_id), request.session_id)
+
+        async def _on_ws_disconnect(session_data):
+            sid = getattr(session_data, "id", None)
+            if sid:
+                self.playback_coordinator.on_client_disconnected(sid)
+
+        self.aiavatar_server.on_request(_on_ws_request)
+        self.aiavatar_server.on_disconnect(_on_ws_disconnect)
+
         # Initial sync
         self._sync_to_server()
 
@@ -205,6 +225,32 @@ class ParceraServer(ParceraAvatarBase):
             asyncio.create_task(self.llm.warmup())
             
         logger.info(f"LLM reloaded: {type(self.llm).__name__}")
+
+    @staticmethod
+    def is_ai_playback_session(session_id: str) -> bool:
+        return session_id == "parcera-session" or session_id.startswith("obs-ai-")
+
+    def get_ai_playback_clients(self) -> List[Tuple[str, Any]]:
+        """Return connected AI playback clients (excludes lipsync/user/internal bridges)."""
+        websockets = getattr(self.aiavatar_server, "websockets", {}) or {}
+        return [
+            (sid, ws)
+            for sid, ws in websockets.items()
+            if self.is_ai_playback_session(sid)
+        ]
+
+    def get_primary_ai_client(self) -> Optional[Tuple[str, Any]]:
+        """Return a single preferred AI client for fallback Twitch TTS playback.
+
+        Priority: Tauri AI window (`parcera-session`) > OBS AI browser source (`obs-ai-*`).
+        """
+        clients = self.get_ai_playback_clients()
+        if not clients:
+            return None
+        for sid, ws in clients:
+            if sid == "parcera-session":
+                return (sid, ws)
+        return clients[0]
 
     async def _broadcast_json(self, data: dict) -> None:
         """Broadcast a JSON message to all real WebSocket clients (skip internal bridges)."""
@@ -358,20 +404,50 @@ async def lifespan(app: FastAPI):
 
             # Use the standard AI session so thinking/response signals reach the UI
             session_id = "parcera-session"
-            accepted = await parcera_server.controller.on_recognized(session_id, text)
+            accepted = await parcera_server.controller.on_recognized(session_id, text, send_thinking=False)
             if not accepted:
                 return
 
-            # Invoke STS pipeline (LLM → TTS) and broadcast each chunk to all UI clients
-            async for r in parcera_server.aiavatar_server.sts.invoke(
-                STSRequest(text=text, session_id=session_id)
-            ):
-                msg: dict = {"type": r.type, "text": r.text}
-                if r.audio_data:
-                    msg["audio_data"] = base64.b64encode(r.audio_data).decode()
-                await parcera_server._broadcast_json(msg)
-                if r.type == "final":
-                    await parcera_server.controller.on_response(_STSResponseAdapter(session_id), r)
+            coord = parcera_server.playback_coordinator
+            ticket = coord.reserve("ai")
+            utterance_id = ticket.utterance_id
+            try:
+                await parcera_server._broadcast_json({
+                    "type": "thinking",
+                    "session_id": session_id,
+                    "text": text,
+                    "utterance_id": utterance_id,
+                })
+
+                # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
+                chunks = []
+                async for r in parcera_server.aiavatar_server.sts.invoke(
+                    STSRequest(text=text, session_id=session_id)
+                ):
+                    chunks.append(r)
+                    if r.audio_data:
+                        coord.add_audio_duration(ticket, r.audio_data)
+
+                if not await coord.wait_turn(ticket):
+                    return
+
+                has_audio = any(bool(r.audio_data) for r in chunks)
+                ack_ids = [sid for sid, _ in parcera_server.get_ai_playback_clients()] if has_audio else []
+                if ack_ids:
+                    coord.begin_playback(ticket, ack_ids)
+
+                for r in chunks:
+                    msg: dict = {"type": r.type, "text": r.text, "utterance_id": utterance_id}
+                    if r.audio_data:
+                        msg["audio_data"] = base64.b64encode(r.audio_data).decode()
+                    await parcera_server._broadcast_json(msg)
+                    if r.type == "final":
+                        await parcera_server.controller.on_response(_STSResponseAdapter(session_id), r)
+
+                if ack_ids:
+                    await coord.wait_playback_done(ticket)
+            finally:
+                coord.finish_ticket(ticket)
         except Exception as e:
             logger.error(f"MicAnalyzer STT error: {e}", exc_info=True)
 
@@ -392,6 +468,7 @@ async def lifespan(app: FastAPI):
         parcera_server.mic_analyzer.stop()
     if hasattr(parcera_server, '_warmup_task'): parcera_server._warmup_task.cancel()
     if hasattr(parcera_server, '_twitch_task'): parcera_server._twitch_task.cancel()
+    await parcera_server.twitch_tts_service.close()
     await parcera_server.cleanup()
     if parcera_server.tts_engine_manager:
         await parcera_server.tts_engine_manager.stop()
@@ -466,6 +543,39 @@ app.include_router(create_model_router(_get_server))
 app.include_router(create_training_router(_get_server))
 app.include_router(create_optional_packages_router())
 app.include_router(parcera_server.aiavatar_server.get_websocket_router())
+
+
+@app.websocket("/ws/tts")
+async def twitch_tts_websocket(websocket: WebSocket):
+    """Dedicated single-client WebSocket for OBS comment TTS browser source."""
+    await websocket.accept()
+    prev = parcera_server._tts_ws
+    parcera_server._tts_ws = websocket
+    if prev is not None and prev is not websocket:
+        try:
+            await prev.close(code=4000, reason="replaced")
+        except Exception:
+            pass
+        parcera_server.playback_coordinator.on_client_disconnected("obs-tts")
+    logger.info("OBS TTS WebSocket connected.")
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                data = json.loads(raw)
+            except Exception:
+                continue
+            if data.get("type") == "playback_done":
+                utterance_id = data.get("utterance_id")
+                if utterance_id:
+                    parcera_server.playback_coordinator.notify_done(str(utterance_id), "obs-tts")
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if parcera_server._tts_ws is websocket:
+            parcera_server._tts_ws = None
+            parcera_server.playback_coordinator.on_client_disconnected("obs-tts")
+            logger.info("OBS TTS WebSocket disconnected.")
 
 
 if __name__ == "__main__":

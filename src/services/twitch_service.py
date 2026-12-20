@@ -145,30 +145,72 @@ class TwitchService:
             else:
                 chat_logger.log_twitch_event(event_type, user_name, text)
 
-            # 2. Trigger thinking signal via helper
-            await self._send_ui_signal(type="thinking", text=f"{context_prefix} {user_name}: {text}")
+            coord = getattr(self.server, "playback_coordinator", None)
+            use_coord = getattr(coord, "_is_playback_coordinator", False) is True
+            ticket = coord.reserve("ai") if use_coord else None
+            utterance_id = ticket.utterance_id if ticket is not None else None
 
-            # 3. Invoke and forward chunks to the bridge
-            import base64
-            from aiavatar.sts.models import STSRequest
-            from core.constants import TWITCH_SESSION_ID
-            
-            async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
-                msg = {"type": r.type, "text": r.text}
-                if r.audio_data:
-                    msg["audio_data"] = base64.b64encode(r.audio_data).decode()
-                
-                await self._send_ui_signal(**msg)
+            try:
+                # 2. Trigger thinking signal via helper
+                thinking_payload = {"type": "thinking", "text": f"{context_prefix} {user_name}: {text}"}
+                if utterance_id:
+                    thinking_payload["utterance_id"] = utterance_id
+                await self._send_ui_signal(**thinking_payload)
 
-                # 4. Log AI response when final
-                if r.type == "final":
-                    chat_logger.log_ai(r.text)
-                    # Trigger the controller's on_response to correctly set logic states
-                    if hasattr(self.server, "controller"):
-                        from dataclasses import dataclass
-                        @dataclass
-                        class MockResp: session_id: str
-                        await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+                # 3. Invoke and forward chunks to the bridge
+                import base64
+                from aiavatar.sts.models import STSRequest
+                from core.constants import TWITCH_SESSION_ID
+
+                chunks_to_send = []
+                if use_coord and ticket is not None:
+                    async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
+                        chunks_to_send.append(r)
+                        if r.audio_data:
+                            coord.add_audio_duration(ticket, r.audio_data)
+
+                    if not await coord.wait_turn(ticket):
+                        return
+
+                    has_audio = any(bool(r.audio_data) for r in chunks_to_send)
+                    get_clients = getattr(self.server, "get_ai_playback_clients", None)
+                    ack_ids = [sid for sid, _ in get_clients()] if (has_audio and callable(get_clients)) else []
+                    if ack_ids:
+                        coord.begin_playback(ticket, ack_ids)
+
+                    for r in chunks_to_send:
+                        msg = {"type": r.type, "text": r.text, "utterance_id": utterance_id}
+                        if r.audio_data:
+                            msg["audio_data"] = base64.b64encode(r.audio_data).decode()
+                        await self._send_ui_signal(**msg)
+                        if r.type == "final":
+                            chat_logger.log_ai(r.text)
+                            if hasattr(self.server, "controller"):
+                                from dataclasses import dataclass
+                                @dataclass
+                                class MockResp: session_id: str
+                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+
+                    if ack_ids:
+                        await coord.wait_playback_done(ticket)
+                else:
+                    async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
+                        msg = {"type": r.type, "text": r.text}
+                        if r.audio_data:
+                            msg["audio_data"] = base64.b64encode(r.audio_data).decode()
+                        await self._send_ui_signal(**msg)
+
+                        # 4. Log AI response when final
+                        if r.type == "final":
+                            chat_logger.log_ai(r.text)
+                            if hasattr(self.server, "controller"):
+                                from dataclasses import dataclass
+                                @dataclass
+                                class MockResp: session_id: str
+                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+            finally:
+                if use_coord and ticket is not None:
+                    coord.finish_ticket(ticket)
         except Exception as e:
             logger.error(f"Error invoking AI from Twitch: {e}")
             self.server.set_busy(TWITCH_SESSION_ID, False)
@@ -187,10 +229,14 @@ class TwitchService:
         )
 
         enabled = settings.get("enabled", False)
-        
+
         async def chat_callback(user_name, text):
-            # In a real app, you might want to log this to a file
             await self.enqueue(user_name, text, event_type="chat")
+
+        async def tts_chat_callback(user_name, text, emotes=None):
+            tts_service = getattr(self.server, "twitch_tts_service", None)
+            if tts_service is not None and hasattr(tts_service, "enqueue_comment"):
+                await tts_service.enqueue_comment(user_name, text, emotes=emotes)
 
         async def event_callback(event_type, data):
             user_name = data.get("user_name", "Unknown")
@@ -201,15 +247,19 @@ class TwitchService:
                 detail = f"Subscription: Tier {data.get('tier')}"
             elif event_type == "follow":
                 detail = "Follow"
-            
+
             await self.enqueue(user_name, detail, event_type=event_type)
 
         if enabled:
             if not self.server.twitch_client.is_chat_started:
-                await self.server.twitch_client.start_chat(on_message=chat_callback)
+                await self.server.twitch_client.start_chat(
+                    on_message=chat_callback,
+                    on_tts_message=tts_chat_callback,
+                )
             else:
                 self.server.twitch_client.on_message_callback = chat_callback
-                
+                self.server.twitch_client.on_tts_message_callback = tts_chat_callback
+
             if not self.server.twitch_client.is_eventsub_started:
                 await self.server.twitch_client.start_eventsub(on_event=event_callback)
             else:
