@@ -10,8 +10,14 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from typing import List, Optional
+
+
+class SpeechStartRequest(BaseModel):
+    args: Optional[List[str]] = None
 
 from core.engine import build_tts_engine_manager
 from core.speech_runtime import (
@@ -117,11 +123,13 @@ def create_speech_router(get_server):
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     @router.post("/start")
-    async def speech_start():
+    async def speech_start(req: Optional[SpeechStartRequest] = Body(default=None)):
         """Start (or restart) the managed speech.cpp server if configured as active TTS."""
         server = get_server()
         tts_cfg = server.config.settings.get("tts", {})
-        provider_cfg = tts_cfg.get("providers", {}).get("speech_cpp", {})
+        provider_cfg = dict(tts_cfg.get("providers", {}).get("speech_cpp", {}))
+        if req and req.args is not None:
+            provider_cfg["args"] = list(req.args)
         status = get_speech_status(provider_cfg, required_models=[DEFAULT_TTS_MODEL])
         if not status["ready"]:
             raise HTTPException(status_code=400, detail="speech.cpp binary or model is not installed.")
