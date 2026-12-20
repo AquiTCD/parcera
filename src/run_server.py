@@ -207,6 +207,8 @@ class ParceraServer(ParceraAvatarBase):
         self.aiavatar_server.stt = self.stt
         self.aiavatar_server.tts = self.tts
         self.aiavatar_server.vad = self.vad
+        if hasattr(self.aiavatar_server, "sts") and self.aiavatar_server.sts is not None:
+            self.aiavatar_server.sts.tts = self.tts
 
     def apply_runtime_config(self):
         """Apply non-structural settings (prompts, thresholds) to current components."""
