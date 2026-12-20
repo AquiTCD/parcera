@@ -304,3 +304,17 @@ twitch:
     - "StreamElements"
     - "Moobot"
   response_speed: "natural" # "instant" | "fast" | "natural" | "slow"
+  tts:
+    enabled: false
+    voice: ""
+    speed: null
+    output_mode: "auto" # "auto" | "obs_only" | "app_only"
+    read_user_name: true
+    name_format: "{user}さん、{text}"
+    max_chars: 80
+    truncation_suffix: "以下略"
+    replace_urls: true
+    url_replacement: "URL省略"
+    ignore_commands: true
+    strip_emotes: true
+    max_queue_size: 20

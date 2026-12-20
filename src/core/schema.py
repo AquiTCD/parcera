@@ -271,6 +271,23 @@ class KnowledgePreset(BaseModel):
     content: str = Field(default="")
 
 
+class TwitchTTSSettings(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = Field(default=False)
+    voice: str = Field(default="")
+    speed: Optional[float] = Field(default=None)
+    output_mode: Literal["auto", "obs_only", "app_only"] = Field(default="auto")
+    read_user_name: bool = Field(default=True)
+    name_format: str = Field(default="{user}さん、{text}")
+    max_chars: int = Field(default=80, ge=0)
+    truncation_suffix: str = Field(default="以下略")
+    replace_urls: bool = Field(default=True)
+    url_replacement: str = Field(default="URL省略")
+    ignore_commands: bool = Field(default=True)
+    strip_emotes: bool = Field(default=True)
+    max_queue_size: int = Field(default=20, ge=0)
+
+
 class TwitchSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
     enabled: bool = Field(default=False)
@@ -280,6 +297,7 @@ class TwitchSettings(BaseModel):
     ng_words: List[str] = Field(default_factory=list)
     ignored_users: List[str] = Field(default_factory=list)
     response_speed: str = Field(default="natural")
+    tts: TwitchTTSSettings = Field(default_factory=TwitchTTSSettings)
 
 # --- Root Configuration Model ---
 
