@@ -100,7 +100,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
 
   const [voices, setVoices] = useState<SavedVoice[]>([]);
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [newName, setNewName] = useState('parcera_voice');
+  const [newName, setNewName] = useState('');
   const [caption, setCaption] = useState('ハキハキと明るい若い女性');
   const [tag, setTag] = useState<string>('[excited, bright]');
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -234,6 +234,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       updateProvider('tts', 'speech_cpp', 'voice_caption', '');
       setSessionId(null);
       setCandidates([]);
+      setNewName('');
       setWizardOpen(false);
       await fetchVoices();
       setStatus?.({ message: `ボイス「${data.name}」を保存しました（再起動後に反映されます）`, type: 'success' });
@@ -307,7 +308,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
                 onChange={(e) => setNewName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
                 maxLength={32}
                 pattern="[a-zA-Z0-9_-]{1,32}"
-                placeholder="parcera_voice"
+                placeholder="Parcera"
               />
             </div>
             <div>
