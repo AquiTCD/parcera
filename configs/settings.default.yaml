@@ -70,7 +70,7 @@ llm:
 # STT (Speech to Text) Settings
 # ==========================================
 stt:
-  provider: "moonshine" # Active Provider: "moonshine", "faster_whisper", "google", "azure"
+  provider: "moonshine" # Active Provider: "moonshine", "speech_cpp", "faster_whisper", "google", "azure"
   ignore_sentences: # Phrases to ignore (e.g., "うん", "はい"). Comma-separated in UI.
     - うん
     - はい
@@ -83,6 +83,26 @@ stt:
       - 差し返し
 
   providers:
+    speech_cpp:
+      api_url: "http://127.0.0.1:18081"
+      engine_path: "~/Library/Application Support/Parcera/speech/bin/speech"
+      health_path: "/health"
+      model_dir: "~/Library/Application Support/Parcera/speech/models"
+      model_spec: "haas-ja-v1.5"
+      model: "Haas-ja-v1.5"
+      language: "ja"
+      transcript_mode: "intended" # "intended" | "verbatim"
+      keywords: [] # Keep minimal (e.g. ["パルセラ"]); specific_keywords are NOT auto-merged
+      connect_timeout: 2.0
+      read_timeout: 6.0
+      args:
+        - "serve"
+        - "haas-ja-v1.5"
+        - "--host"
+        - "127.0.0.1"
+        - "--port"
+        - "18081"
+
     faster_whisper:
       model: "longisland3/kotoba-whisper-v2.2-faster" # HuggingFace model path
       device: "cpu"       # Computation device: "cuda" (NVIDIA GPU) or "cpu"

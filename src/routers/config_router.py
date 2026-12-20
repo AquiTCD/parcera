@@ -3,11 +3,15 @@ Parcera: Configuration API Router
 
 Handles /config/reload endpoint for hot-reloading settings.
 """
+import asyncio
 import json
 import logging
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
+
+from core.engine import build_stt_engine_manager
+from core.speech_runtime import DEFAULT_STT_MODEL, get_speech_status
 
 logger = logging.getLogger(__name__)
 
@@ -166,12 +170,35 @@ def create_config_router(get_server):
             # Detect any LLM config change (provider, model, temperature, api_key, …)
             llm_changed = json.dumps(llm_cfg, sort_keys=True) != server.current_llm_hash
 
-            # If ONLY LLM changed, hot-reload (handles provider switch, model, temperature)
-            if llm_changed and not (stt_changed or tts_changed):
+            if llm_changed and not tts_changed:
                 await server.reload_llm()
-                restart_required = False
-            else:
-                restart_required = stt_changed or tts_changed or llm_changed
+
+            if stt_changed:
+                old_stt_mgr = getattr(server, "stt_engine_manager", None)
+                if new_stt_provider == "speech_cpp":
+                    stt_provider_cfg = stt_cfg.get("providers", {}).get("speech_cpp", {})
+                    stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
+                    stt_status = await asyncio.to_thread(get_speech_status, stt_provider_cfg, [stt_model_spec])
+                    if stt_status["ready"]:
+                        if old_stt_mgr is not None:
+                            await old_stt_mgr.stop()
+                        new_mgr = build_stt_engine_manager("speech_cpp", stt_provider_cfg)
+                        if new_mgr is not None:
+                            server.stt_engine_manager = new_mgr
+                            await new_mgr.start()
+                    else:
+                        logger.warning(
+                            f"speech.cpp STT model '{stt_model_spec}' is not installed yet; skipping auto-start."
+                        )
+                        if old_stt_mgr is not None:
+                            await old_stt_mgr.stop()
+                            server.stt_engine_manager = None
+                elif old_stt_mgr is not None:
+                    await old_stt_mgr.stop()
+                    server.stt_engine_manager = None
+                server.reload_stt()
+
+            restart_required = tts_changed
 
             if restart_required:
                 logger.warning(
@@ -188,6 +215,9 @@ def create_config_router(get_server):
                         await old_tts.close()
                     except Exception as close_err:
                         logger.warning(f"Failed to close previous TTS client: {close_err}")
+                if not stt_changed:
+                    # Also reload STT so keywords / transcript_mode / api_url edits take effect without restart.
+                    server.reload_stt()
 
             logger.info(f"Config sync completed (Restart Required: {restart_required})")
             return {

@@ -14,6 +14,7 @@ import { ModelDownloaderUI, useModelDownloader } from '../settings/controls/Mode
 import { LocalLLMProfileManager } from '../settings/LocalLLMProfileManager';
 import { LLMFallbackSettings } from '../settings/LLMFallbackSettings';
 import { STTFallbackSettings } from '../settings/STTFallbackSettings';
+import { SpeechCppRuntimeCard } from '../settings/SpeechCppRuntimeCard';
 
 const LOCAL_MODEL_PRESETS = [
   { label: 'Gemma 4 4B (MLX)', value: 'mlx-community/gemma-4-e4b-it-4bit' },
@@ -275,7 +276,7 @@ export const AdvancedSection: React.FC<SectionProps> = ({
           <div className="space-y-4">
             <h4 className="text-sm font-semibold border-b border-border pb-2">STT</h4>
 
-            <FieldRow label="プロバイダー" restartRequired>
+            <FieldRow label="プロバイダー">
               <Select
                 value={settings.stt?.provider ?? 'moonshine'}
                 onValueChange={(val) => updateNested('stt', 'provider', val)}
@@ -285,12 +286,55 @@ export const AdvancedSection: React.FC<SectionProps> = ({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="moonshine">Moonshine（超低遅延・高速 / オススメ）</SelectItem>
+                  <SelectItem value="speech_cpp">speech.cpp（Haas-ja v1.5・カスタム語彙対応）</SelectItem>
                   <SelectItem value="faster_whisper">Faster Whisper（ローカル）</SelectItem>
                   <SelectItem value="google">Google Cloud STT</SelectItem>
                   <SelectItem value="azure">Azure Speech to Text</SelectItem>
                 </SelectContent>
               </Select>
             </FieldRow>
+
+            {currentSTTProvider === 'speech_cpp' && (
+              <>
+                <SpeechCppRuntimeCard
+                  settings={settings}
+                  model={settings.stt?.providers?.speech_cpp?.model_spec || 'haas-ja-v1.5'}
+                  title="speech.cpp STT ランタイム"
+                  modelLabel="STTモデル"
+                  fallbackSizeText="約684 MB"
+                  startEndpoint="/speech/stt/start"
+                  setStatus={setStatus}
+                />
+                <FieldRow label="カスタム語彙（カンマ区切り・最小限推奨）">
+                  <Input
+                    value={(settings.stt?.providers?.speech_cpp?.keywords ?? []).join(', ')}
+                    onChange={(e) => {
+                      const kws = e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      updateProvider('stt', 'speech_cpp', 'keywords', kws);
+                    }}
+                    placeholder="パルセラ"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    単語数を増やすと 1 語あたりのブーストが弱まります（例: 「パルセラ」など最優先の造語のみ）。
+                  </p>
+                </FieldRow>
+                <FieldRow label="文字起こしモード">
+                  <Select
+                    value={settings.stt?.providers?.speech_cpp?.transcript_mode ?? 'intended'}
+                    onValueChange={(v) => updateProvider('stt', 'speech_cpp', 'transcript_mode', v)}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="intended">intended（意図重視・読みやすく整形）</SelectItem>
+                      <SelectItem value="verbatim">verbatim（逐語）</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FieldRow>
+              </>
+            )}
 
             {OPTIONAL_STT_PROVIDERS.includes(currentSTTProvider as OptionalSTTProvider) && (
               <OptionalPackageCheck

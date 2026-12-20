@@ -81,9 +81,34 @@ class AzureSTTConfig(BaseModel):
     region: str = Field(default="japaneast")
     language: str = Field(default="ja-JP")
 
+class SpeechCppSTTConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    api_url: str = Field(default="http://127.0.0.1:18081")
+    engine_path: str = Field(default="~/Library/Application Support/Parcera/speech/bin/speech")
+    health_path: str = Field(default="/health")
+    model_dir: str = Field(default="~/Library/Application Support/Parcera/speech/models")
+    model_spec: str = Field(default="haas-ja-v1.5")
+    model: str = Field(default="Haas-ja-v1.5")
+    language: str = Field(default="ja")
+    transcript_mode: Optional[Literal["verbatim", "intended"]] = Field(default="intended")
+    keywords: List[str] = Field(default_factory=list)
+    connect_timeout: float = Field(default=2.0, ge=0.1)
+    read_timeout: float = Field(default=6.0, ge=0.5)
+    args: List[str] = Field(
+        default_factory=lambda: [
+            "serve",
+            "haas-ja-v1.5",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18081",
+        ]
+    )
+
 class STTProviders(BaseModel):
     model_config = ConfigDict(extra="allow")
     faster_whisper: FasterWhisperConfig = Field(default_factory=FasterWhisperConfig)
+    speech_cpp: SpeechCppSTTConfig = Field(default_factory=SpeechCppSTTConfig)
     google: GoogleSTTConfig = Field(default_factory=GoogleSTTConfig)
     azure: AzureSTTConfig = Field(default_factory=AzureSTTConfig)
 

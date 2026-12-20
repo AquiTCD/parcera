@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 SPEECH_CPP_REPO = "nyosegawa/speech.cpp"
 DEFAULT_SPEECH_CPP_VERSION = "0.20.0"
 DEFAULT_TTS_MODEL = "irodori-tts-v5-pdd4"
+DEFAULT_STT_MODEL = "haas-ja-v1.5"
 
 SAFE_MODEL_SPEC_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$")
 SAFE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$")
