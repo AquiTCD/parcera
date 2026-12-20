@@ -38,6 +38,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [obsTtsConnected, setObsTtsConnected] = useState(false);
   const [twitchChatConnected, setTwitchChatConnected] = useState(false);
+  const [obsTtsFileUri, setObsTtsFileUri] = useState<string | null>(null);
   const [testTtsText, setTestTtsText] = useState('これはコメント読み上げのテストです！');
   const [testTtsBusy, setTestTtsBusy] = useState(false);
 
@@ -113,17 +114,64 @@ export const IntegrationSection: React.FC<SectionProps> = ({
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const fetchObsTtsPath = async () => {
+      try {
+        const res = await fetch(buildServerUrl(port, '/config/obs-tts-html-path'));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const uri = typeof data?.file_uri === 'string' && data.file_uri ? data.file_uri : null;
+        if (active && uri) {
+          setObsTtsFileUri(uri);
+          return;
+        }
+      } catch {
+        // Server may still be starting up — retry until loaded.
+      }
+      if (active) {
+        retryTimer = setTimeout(() => void fetchObsTtsPath(), 2000);
+      }
+    };
+    void fetchObsTtsPath();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [port]);
+
+  const obsTtsUrl = obsTtsFileUri
+    ? `${obsTtsFileUri}${port !== DEFAULT_PORT ? `${obsTtsFileUri.includes('?') ? '&' : '?'}port=${port}` : ''}`
+    : buildServerUrl(port, '/config/obs-tts.html');
+
   const handleCopyObsTtsUrl = async () => {
+    // Call clipboard write synchronously within the click gesture (no preceding await fetch).
     try {
-      const res = await fetch(buildServerUrl(port, '/config/obs-tts-html-path'));
-      if (!res.ok) throw new Error('failed');
-      const data = await res.json();
-      const baseUri = String(data?.file_uri || '');
-      const url = `${baseUri}${baseUri.includes('?') ? '&' : '?'}port=${port}`;
-      await navigator.clipboard.writeText(url);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(obsTtsUrl);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setStatus({ message: 'OBS 読み上げソースURLをコピーしました', type: 'success' });
     } catch {
-      setStatus({ message: 'OBS 読み上げソースURLの取得に失敗しました', type: 'error' });
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = obsTtsUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (copied) {
+          setStatus({ message: 'OBS 読み上げソースURLをコピーしました', type: 'success' });
+          return;
+        }
+      } catch {
+        // Fall through to error status
+      }
+      setStatus({ message: 'クリップボードへのコピーに失敗しました。URLを手動でコピーしてください。', type: 'error' });
     }
   };
 
@@ -367,13 +415,18 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={handleCopyObsTtsUrl}>
-                  OBS 読み上げソースURLをコピー
-                </Button>
-                <span className="text-xs text-muted-foreground">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 truncate rounded bg-muted px-2 py-1 text-xs font-mono">
+                    {obsTtsUrl}
+                  </code>
+                  <Button variant="outline" size="sm" onClick={handleCopyObsTtsUrl}>
+                    コピー
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
                   OBS ブラウザソースで「OBS 経由で音声を制御」を ON にしてください。
-                </span>
+                </p>
               </div>
 
               {/* テスト読み上げ（認証ガード外） */}

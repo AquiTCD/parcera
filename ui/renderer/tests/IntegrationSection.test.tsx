@@ -238,6 +238,7 @@ describe('IntegrationSection', () => {
         expect(screen.getByText('チャット接続済み')).toBeInTheDocument();
         expect(screen.getByText('OBS 読み上げ接続済み')).toBeInTheDocument();
         expect(screen.getByText('話速')).toBeInTheDocument();
+        expect(screen.getByText('file:///tmp/obs-tts.html')).toBeInTheDocument();
       });
 
       const testBtn = screen.getByRole('button', { name: 'テスト読み上げ' });
@@ -254,10 +255,17 @@ describe('IntegrationSection', () => {
         );
       });
 
-      screen.getByRole('button', { name: 'OBS 読み上げソースURLをコピー' }).click();
+      const callsBeforeCopy = fetchMock.mock.calls.filter(([u]) =>
+        String(u).includes('/config/obs-tts-html-path')
+      ).length;
+      screen.getByRole('button', { name: 'コピー' }).click();
       await waitFor(() => {
-        expect(navigator.clipboard.writeText).toHaveBeenCalledWith('file:///tmp/obs-tts.html?port=8676');
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith('file:///tmp/obs-tts.html');
       });
+      const callsAfterCopy = fetchMock.mock.calls.filter(([u]) =>
+        String(u).includes('/config/obs-tts-html-path')
+      ).length;
+      expect(callsAfterCopy).toBe(callsBeforeCopy);
     });
   });
 });
