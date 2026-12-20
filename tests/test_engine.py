@@ -130,3 +130,25 @@ async def test_stop_kills_on_timeout():
     proc.terminate.assert_called_once()
     proc.kill.assert_called_once()
     assert manager.process is None
+
+
+async def test_start_evicts_stale_server_missing_expected_voice(tmp_path):
+    exe = tmp_path / "speech"
+    exe.write_text("")
+    manager = TTSEngineManager(
+        str(exe),
+        "http://127.0.0.1:18080",
+        health_path="/health",
+        args=["serve", "irodori-tts-v5-pdd4", "--add-voice", "ParceraV2=/tmp/v2.voice.gguf"],
+    )
+    manager.is_running = AsyncMock(side_effect=[True, True])
+    manager._loaded_voices = AsyncMock(return_value={"none", "parcera"})
+    manager._evict_port_occupant = AsyncMock()
+    proc = MagicMock()
+    proc.returncode = None
+
+    with patch("src.core.engine.asyncio.create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
+        await manager.start()
+
+    manager._evict_port_occupant.assert_awaited_once()
+    spawn.assert_awaited_once()

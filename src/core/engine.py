@@ -1,6 +1,9 @@
 import asyncio
 import os
-from typing import Dict, List, Optional
+import signal
+import subprocess
+from typing import Dict, List, Optional, Set
+from urllib.parse import urlparse
 import httpx
 import logging
 
@@ -63,6 +66,67 @@ class TTSEngineManager:
         self.env = dict(env) if env else None
         self.process = None
 
+    def _expected_voices(self) -> Set[str]:
+        voices: Set[str] = set()
+        for i in range(len(self.args) - 1):
+            if self.args[i] == "--add-voice" and "=" in self.args[i + 1]:
+                voices.add(self.args[i + 1].split("=", 1)[0])
+        return voices
+
+    async def _loaded_voices(self) -> Optional[Set[str]]:
+        try:
+            async with httpx.AsyncClient() as client:
+                res = await client.get(f"{self.api_url}/v1/models", timeout=1.5)
+                if res.status_code != 200:
+                    return None
+                data = res.json().get("data", [])
+                if not data:
+                    return None
+                voice_list = data[0].get("speech", {}).get("voices", [])
+                return {v["name"] for v in voice_list if isinstance(v, dict) and "name" in v}
+        except Exception:
+            return None
+
+    async def _evict_port_occupant(self) -> None:
+        parsed = urlparse(self.api_url)
+        port = parsed.port
+        if not port or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+            return
+        try:
+            out = subprocess.check_output(
+                ["lsof", "-ti", f"tcp:{port}"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            return
+        pids = [int(p) for p in out.splitlines() if p.strip().isdigit()]
+        if not pids:
+            return
+        logger.info(f"Evicting stale TTS process(es) on port {port}: {pids}")
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        for _ in range(10):
+            await asyncio.sleep(0.2)
+            still_alive = False
+            for pid in pids:
+                try:
+                    os.kill(pid, 0)
+                    still_alive = True
+                except OSError:
+                    pass
+            if not still_alive:
+                return
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        await asyncio.sleep(0.2)
+
     async def is_running(self) -> bool:
         try:
             async with httpx.AsyncClient() as client:
@@ -73,8 +137,21 @@ class TTSEngineManager:
 
     async def start(self):
         if await self.is_running():
-            logger.info(f"TTS Engine is already running at {self.api_url}")
-            return
+            expected = self._expected_voices()
+            if expected:
+                loaded = await self._loaded_voices()
+                missing = expected - loaded if loaded is not None else set()
+                if missing:
+                    logger.warning(
+                        f"Running TTS server is missing voice(s) {sorted(missing)}; restarting it."
+                    )
+                    await self._evict_port_occupant()
+                else:
+                    logger.info(f"TTS Engine is already running at {self.api_url}")
+                    return
+            else:
+                logger.info(f"TTS Engine is already running at {self.api_url}")
+                return
 
         if not self.engine_path or not os.path.exists(self.engine_path):
             msg = f"TTS Engine not found at {self.engine_path} and no service is running at {self.api_url}."
