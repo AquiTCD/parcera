@@ -24,9 +24,9 @@ avatars:
 llm:
   providers:
     gemini:
-      option_split_threshold: 15 # Number of sentences before splitting response
+      option_split_threshold: 50 # Min chars before splitting on option_split_chars (e.g. "、")
     openai:
-      option_split_threshold: 15
+      option_split_threshold: 50
 
 # Integration Constants
 twitch:
