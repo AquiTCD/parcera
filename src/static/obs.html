@@ -100,8 +100,36 @@
   var aiAnalyser   = null;
   var aiTimeBuf    = null;   // Float32Array(fftSize) for RMS
   var aiFreqBuf    = null;   // Float32Array(frequencyBinCount) for vowel
-  var audioQueue   = [];
-  var isAIPlaying  = false;
+  var audioQueue        = [];
+  var isAIPlaying       = false;
+  var isDecoding        = false;
+  var currentAISource   = null;
+  var activeUtteranceId = null;
+  var turnFinalReceived = false;
+
+  function sendPlaybackDone(utteranceId, channel) {
+    if (!utteranceId || !ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(JSON.stringify({
+        type: 'playback_done',
+        session_id: wsSessionId,
+        metadata: { utterance_id: utteranceId, channel: channel }
+      }));
+    } catch (_) {}
+  }
+
+  function isAIQueueIdle() {
+    return audioQueue.length === 0 && !currentAISource && !isDecoding && !isAIPlaying;
+  }
+
+  function maybeFinishAITurn() {
+    if (activeUtteranceId && turnFinalReceived && isAIQueueIdle()) {
+      var finishedId = activeUtteranceId;
+      activeUtteranceId = null;
+      turnFinalReceived = false;
+      sendPlaybackDone(finishedId, 'ai');
+    }
+  }
 
   function initAudioCtx() {
     if (audioCtx) return;
@@ -145,8 +173,15 @@
   }
 
   function playNextChunk() {
-    if (audioQueue.length === 0) { isAIPlaying = false; return; }
+    if (audioQueue.length === 0) {
+      isAIPlaying = false;
+      isDecoding = false;
+      currentAISource = null;
+      maybeFinishAITurn();
+      return;
+    }
     isAIPlaying = true;
+    isDecoding = true;
     var b64 = audioQueue.shift();
     var raw = atob(b64);
     var buf = new Uint8Array(raw.length);
@@ -155,9 +190,50 @@
       var src = audioCtx.createBufferSource();
       src.buffer = decoded;
       src.connect(aiAnalyser);
-      src.onended = playNextChunk;
+      currentAISource = src;
+      isDecoding = false;
+      src.onended = function () {
+        currentAISource = null;
+        playNextChunk();
+      };
       src.start();
-    }, function () { playNextChunk(); });
+    }, function () {
+      isDecoding = false;
+      currentAISource = null;
+      playNextChunk();
+    });
+  }
+
+  function playTwitchTTSDirect(utteranceId, b64) {
+    initAudioCtx();
+    var doneSent = false;
+    function finish() {
+      if (doneSent) return;
+      doneSent = true;
+      sendPlaybackDone(utteranceId, 'tts');
+    }
+    if (!audioCtx || !b64 || b64.length < 100) {
+      finish();
+      return;
+    }
+    var resumePromise = audioCtx.state === 'suspended'
+      ? Promise.race([audioCtx.resume().catch(function () {}), new Promise(function (r) { setTimeout(r, 500); })])
+      : Promise.resolve();
+    resumePromise.then(function () {
+      var raw = atob(b64);
+      var buf = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+      audioCtx.decodeAudioData(buf.buffer, function (decoded) {
+        var src = audioCtx.createBufferSource();
+        src.buffer = decoded;
+        // Direct to destination: bypasses aiAnalyser so AI avatar does NOT lip-sync.
+        src.connect(audioCtx.destination);
+        var safetyMs = Math.max(500, Math.ceil(decoded.duration * 1000) + 1500);
+        var timer = setTimeout(finish, safetyMs);
+        src.onended = function () { clearTimeout(timer); finish(); };
+        src.start();
+      }, finish);
+    }).catch(finish);
   }
 
   function enqueueAIChunk(b64) {
@@ -168,7 +244,14 @@
 
   function flushAIQueue() {
     audioQueue.length = 0;
+    if (currentAISource) {
+      try { currentAISource.onended = null; currentAISource.stop(); } catch (_) {}
+      currentAISource = null;
+    }
     isAIPlaying = false;
+    isDecoding = false;
+    activeUtteranceId = null;
+    turnFinalReceived = false;
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────────
@@ -245,11 +328,28 @@
       try {
         var d = JSON.parse(e.data);
         if (avatarType === 'ai') {
-          // AI avatar: play TTS audio chunks received from the server.
-          if (d.type === 'start' || d.type === 'thinking') {
-            flushAIQueue();
+          if (d.type === 'twitch_tts_play') {
+            playTwitchTTSDirect(d.utterance_id, d.audio_data);
+          } else if (d.type === 'start' || d.type === 'thinking') {
+            // Do NOT flush in-flight audio — server FIFO coordinator serializes turns.
+            if (d.utterance_id && (!activeUtteranceId || isAIQueueIdle())) {
+              activeUtteranceId = d.utterance_id;
+              turnFinalReceived = false;
+            }
           } else if (d.type === 'chunk' && d.audio_data) {
+            if (d.utterance_id && (!activeUtteranceId || isAIQueueIdle())) {
+              activeUtteranceId = d.utterance_id;
+              turnFinalReceived = false;
+            }
             enqueueAIChunk(d.audio_data);
+          } else if (d.type === 'stop' || d.type === 'final' || d.type === 'error') {
+            if (d.utterance_id && (!activeUtteranceId || activeUtteranceId === d.utterance_id)) {
+              activeUtteranceId = d.utterance_id;
+              turnFinalReceived = true;
+            } else if (!d.utterance_id) {
+              turnFinalReceived = true;
+            }
+            maybeFinishAITurn();
           }
         } else {
           // User avatar: animate mouth from Python MicAnalyzer lipsync events.

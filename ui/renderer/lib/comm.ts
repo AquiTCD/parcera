@@ -47,11 +47,52 @@ function uint8ToBase64(uint8: Uint8Array): string {
 const audioQueue: string[] = [];
 let currentSource: AudioBufferSourceNode | null = null;
 let isProcessingQueue = false;
+let isDecoding = false;
+let retryPending = false;
+let activeUtteranceId: string | null = null;
+let turnFinalReceived = false;
 
-function flushAudioQueue(): void {
-  if (currentSource || audioQueue.length > 0) {
-    console.warn(`[Parcera] flushAudioQueue cancelled playback (playing=${Boolean(currentSource)}, queued=${audioQueue.length})`);
+export function buildPlaybackDonePayload(
+  sessionId: string,
+  utteranceId: string,
+  channel: 'ai' | 'tts',
+): string {
+  return JSON.stringify({
+    type: 'playback_done',
+    session_id: sessionId,
+    metadata: { utterance_id: utteranceId, channel },
+  });
+}
+
+function sendPlaybackDone(utteranceId: string, channel: 'ai' | 'tts'): void {
+  if (!utteranceId) return;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    try {
+      socket.send(buildPlaybackDonePayload('parcera-session', utteranceId, channel));
+    } catch { /* ignore send errors on closing socket */ }
   }
+}
+
+function isQueueIdle(): boolean {
+  return (
+    audioQueue.length === 0 &&
+    !currentSource &&
+    !isDecoding &&
+    !retryPending &&
+    !isProcessingQueue
+  );
+}
+
+function maybeFinishAiTurn(): void {
+  if (activeUtteranceId && turnFinalReceived && isQueueIdle()) {
+    const finishedId = activeUtteranceId;
+    activeUtteranceId = null;
+    turnFinalReceived = false;
+    sendPlaybackDone(finishedId, 'ai');
+  }
+}
+
+function resetAiQueueState(): void {
   audioQueue.length = 0;
   if (currentSource) {
     try {
@@ -61,13 +102,65 @@ function flushAudioQueue(): void {
     currentSource = null;
   }
   isProcessingQueue = false;
+  isDecoding = false;
+  retryPending = false;
+  activeUtteranceId = null;
+  turnFinalReceived = false;
+  state.isAIPlaying = false;
 }
 
 function enqueueAudioChunk(base64: string): void {
   audioQueue.push(base64);
   state.isAIPlaying = true;
   if (!isProcessingQueue) {
-    playNextChunk();
+    void playNextChunk();
+  }
+}
+
+/**
+ * Play Twitch comment TTS audio directly to destination (bypasses analyser so
+ * the AI avatar does NOT lip-sync, and does NOT set state.isAIPlaying).
+ */
+async function playTwitchTtsAudio(utteranceId: string, base64: string): Promise<void> {
+  const audioContext = getContext();
+  if (!audioContext || !base64 || base64.length < 100) {
+    sendPlaybackDone(utteranceId, 'tts');
+    return;
+  }
+
+  let doneSent = false;
+  const finish = () => {
+    if (doneSent) return;
+    doneSent = true;
+    sendPlaybackDone(utteranceId, 'tts');
+  };
+
+  try {
+    if (audioContext.state === 'suspended') {
+      await Promise.race([
+        audioContext.resume().catch(() => {}),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
+    }
+    const binaryString = atob(base64);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+    const audioData = await audioContext.decodeAudioData(bytes.buffer);
+    const source = audioContext.createBufferSource();
+    source.buffer = audioData;
+    // Direct to destination: bypasses analyser (no AI lip-sync)
+    source.connect(audioContext.destination);
+
+    const safetyMs = Math.max(500, Math.ceil(audioData.duration * 1000) + 1500);
+    const timer = setTimeout(finish, safetyMs);
+    source.onended = () => {
+      clearTimeout(timer);
+      finish();
+    };
+    source.start();
+  } catch (err) {
+    console.error('[Parcera] Twitch TTS playback error:', err);
+    finish();
   }
 }
 
@@ -76,16 +169,19 @@ async function playNextChunk(retryData?: string): Promise<void> {
 
   if (!base64) {
     isProcessingQueue = false;
+    isDecoding = false;
+    retryPending = false;
     currentSource = null;
     state.isAIPlaying = false;
     logStatus('AI Stopped');
+    maybeFinishAiTurn();
     return;
   }
 
   // Skip empty or trivially small chunks (TTS engine failure)
   if (base64.length < 100) {
     console.warn('[Parcera] Skipping empty/tiny audio chunk');
-    playNextChunk();
+    void playNextChunk();
     return;
   }
 
@@ -93,9 +189,17 @@ async function playNextChunk(retryData?: string): Promise<void> {
   const audioContext = getContext();
   const analyser = getAnalyser();
 
-  if (!audioContext || !analyser) return;
+  if (!audioContext || !analyser) {
+    isProcessingQueue = false;
+    isDecoding = false;
+    retryPending = false;
+    state.isAIPlaying = false;
+    maybeFinishAiTurn();
+    return;
+  }
 
   try {
+    isDecoding = true;
     const binaryString = atob(base64);
     const bytes = new Uint8Array(binaryString.length);
     for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
@@ -108,25 +212,83 @@ async function playNextChunk(retryData?: string): Promise<void> {
     // analyser→destination is connected once via initPlaybackRoute()
 
     currentSource = source;
+    isDecoding = false;
     source.start();
 
     source.onended = () => {
       currentSource = null;
-      playNextChunk(); // chain to next
+      void playNextChunk(); // chain to next
     };
   } catch (err) {
+    isDecoding = false;
     console.error('AI Audio Error:', err);
     currentSource = null;
 
     // Retry once if this wasn't already a retry
     if (!retryData) {
       console.warn('[Parcera] Retrying audio chunk decode...');
+      retryPending = true;
       await new Promise((r) => setTimeout(r, 50));
-      playNextChunk(base64);
+      retryPending = false;
+      void playNextChunk(base64);
     } else {
       console.error('[Parcera] Audio chunk decode failed after retry, skipping');
-      playNextChunk(); // skip bad chunk, continue queue
+      void playNextChunk(); // skip bad chunk, continue queue
     }
+  }
+}
+
+export async function handleServerMessage(data: ServerMessage): Promise<void> {
+  if (data.type === 'twitch_tts_play') {
+    await playTwitchTtsAudio(data.utterance_id, data.audio_data);
+    return;
+  }
+
+  if (data.type === 'start' || data.type === 'thinking') {
+    // Do NOT flush in-flight audio — server FIFO coordinator serializes turns.
+    // Only bind a new utterance_id when no prior turn is still waiting to finish playback.
+    if (data.utterance_id && (!activeUtteranceId || isQueueIdle())) {
+      activeUtteranceId = data.utterance_id;
+      turnFinalReceived = false;
+    }
+    logStatus(data.type === 'thinking' ? `Thinking: ${data.text}` : 'AI Responding...');
+  } else if (data.type === 'chunk' && data.audio_data) {
+    if (data.utterance_id && (!activeUtteranceId || isQueueIdle())) {
+      activeUtteranceId = data.utterance_id;
+      turnFinalReceived = false;
+    }
+    enqueueAudioChunk(data.audio_data);
+  } else if (data.type === 'stop' || data.type === 'final' || data.type === 'error') {
+    if (data.utterance_id && (!activeUtteranceId || activeUtteranceId === data.utterance_id)) {
+      activeUtteranceId = data.utterance_id;
+      turnFinalReceived = true;
+    } else if (!data.utterance_id) {
+      turnFinalReceived = true;
+    }
+    if (isQueueIdle()) {
+      state.isAIPlaying = false;
+      logStatus('AI Stopped');
+      maybeFinishAiTurn();
+    }
+    // Queue/decode still active → playNextChunk() will call maybeFinishAiTurn() when drained.
+  }
+}
+
+export function __getQueueDebugStateForTest() {
+  return {
+    queueLength: audioQueue.length,
+    isProcessingQueue,
+    isDecoding,
+    retryPending,
+    activeUtteranceId,
+    turnFinalReceived,
+  };
+}
+
+export function __resetQueueStateForTest(mockSocket?: WebSocket | null): void {
+  resetAiQueueState();
+  if (mockSocket !== undefined) {
+    socket = mockSocket;
   }
 }
 
@@ -222,28 +384,18 @@ export function startWebSocket(): void {
 
     socket.onmessage = async (event: MessageEvent) => {
       const data: ServerMessage = JSON.parse(event.data as string);
-      if (data.type === 'start' || data.type === 'thinking') {
-        flushAudioQueue(); // cancel old response
-        state.isAIPlaying = true;
-        logStatus(data.type === 'thinking' ? `Thinking: ${data.text}` : 'AI Responding...');
-      } else if (data.type === 'chunk' && data.audio_data) {
-        enqueueAudioChunk(data.audio_data);
-      } else if (data.type === 'stop' || data.type === 'final' || data.type === 'error') {
-        if (audioQueue.length === 0 && !currentSource) {
-          state.isAIPlaying = false;
-          logStatus('AI Stopped');
-        }
-        // queue not empty → let it drain naturally via playNextChunk
-      }
+      await handleServerMessage(data);
     };
 
     socket.onclose = () => {
       if (closingIntentionally) return; // Don't reconnect if we closed on purpose
+      resetAiQueueState();
       logStatus('AI Connection Lost');
       scheduleReconnect();
     };
 
     socket.onerror = () => {
+      resetAiQueueState();
       logStatus('AI Connection Error');
       scheduleReconnect();
     };
