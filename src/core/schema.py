@@ -200,6 +200,7 @@ class AppSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
     port: int = Field(default=8676)
     ai_audio_sample_rate: int = Field(default=16000)
+    ai_playback_sample_rate: int = Field(default=48000)
     gpu_acceleration: bool = Field(default=True)
     mic_device_id: str = Field(default="default")
     windows: AppWindows = Field(default_factory=AppWindows)
