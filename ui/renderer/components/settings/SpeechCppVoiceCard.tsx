@@ -19,10 +19,25 @@ interface PreviewCandidate {
 
 const TAG_PRESETS = [
   { label: 'なし', value: '' },
-  { label: '元気 [excited, bright]', value: '[excited, bright]' },
-  { label: '楽しそう [cheerful, playful]', value: '[cheerful, playful]' },
-  { label: '落ち着き [calm, gentle]', value: '[calm, gentle]' },
+  { label: '元気・明るい ([excited, bright])', value: '[excited, bright]' },
+  { label: '元気いっぱい ([cheerful, animated])', value: '[cheerful, animated]' },
+  { label: 'ハイテンション ([cheerful and enthusiastic])', value: '[cheerful and enthusiastic]' },
+  { label: 'ワクワク単体 ([excited])', value: '[excited]' },
+  { label: 'うれしい単体 ([happy])', value: '[happy]' },
+  { label: 'いたずら・小悪魔 ([playful, teasing])', value: '[playful, teasing]' },
+  { label: '楽しそう ([cheerful, playful])', value: '[cheerful, playful]' },
+  { label: '親しみやすい ([warm, friendly])', value: '[warm, friendly]' },
+  { label: '落ち着き・解説 ([calm, measured narration])', value: '[calm, measured narration]' },
+  { label: '淡々・クール ([calm, matter-of-fact])', value: '[calm, matter-of-fact]' },
+  { label: '穏やか・優しい ([calm, gentle])', value: '[calm, gentle]' },
+  { label: '落ち着き単体 ([calm])', value: '[calm]' },
+  { label: '真剣・しっかり ([serious, firm])', value: '[serious, firm]' },
+  { label: '照れ・控えめ ([shy, hesitant])', value: '[shy, hesitant]' },
+  { label: 'やわらかめ ([soft, gentle])', value: '[soft, gentle]' },
+  { label: 'しめやか・静か ([sad, quiet])', value: '[sad, quiet]' },
 ] as const;
+
+const TAG_PRESET_VALUES = new Set<string>(TAG_PRESETS.map((p) => p.value));
 
 function upsertAddVoiceArg(args: string[], name: string, voicePath: string): string[] {
   const out: string[] = [];
@@ -296,8 +311,14 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
               />
             </div>
             <div>
-              <div className="text-xs text-muted-foreground mb-1">テンションタグ</div>
-              <Select value={tag || '__none__'} onValueChange={(v) => setTag(v === '__none__' ? '' : v)}>
+              <div className="text-xs text-muted-foreground mb-1">テンションタグ（プリセット）</div>
+              <Select
+                value={TAG_PRESET_VALUES.has(tag) ? (tag || '__none__') : '__custom__'}
+                onValueChange={(v) => {
+                  if (v === '__none__') setTag('');
+                  else if (v !== '__custom__') setTag(v);
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -307,9 +328,19 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
                       {p.label}
                     </SelectItem>
                   ))}
+                  <SelectItem value="__custom__">カスタム（自由入力）</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-muted-foreground mb-1">タグ自由入力（英語・1個でも組み合わせでもOK）</div>
+            <Input
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder="[excited, bright] や [calm] など"
+            />
           </div>
 
           <div>
