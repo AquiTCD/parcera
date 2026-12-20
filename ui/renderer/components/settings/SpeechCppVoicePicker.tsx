@@ -107,6 +107,7 @@ export interface SpeechCppVoicePickerProps {
   label?: string;
   placeholder?: string;
   disabled?: boolean;
+  speed?: number;
   onChangeVoice: (name: string, nextArgs: string[]) => void;
   onDeleteVoice?: (name: string, nextArgs: string[]) => void;
   setStatus?: (status: { message: string; type: '' | 'success' | 'error' }) => void;
@@ -120,6 +121,7 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
   label = '固定ボイス (.voice.gguf)',
   placeholder = 'ボイスを選択...',
   disabled = false,
+  speed,
   onChangeVoice,
   onDeleteVoice,
   setStatus,
@@ -285,6 +287,35 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
     audio.play().catch(() => {});
   };
 
+  const handleTestSelectedVoice = async () => {
+    if (!isPresetSelected) return;
+    setBusy(true);
+    setErrorMsg(null);
+    stopPreviewAudio();
+    try {
+      const res = await fetch(buildServerUrl(port, '/tts/voices/test'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voice: activeVoice,
+          ...(speed !== undefined ? { speed } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.audio_base64) {
+        setErrorMsg(data?.detail || 'ボイスの試聴に失敗しました');
+        return;
+      }
+      const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
+      audioRef.current = audio;
+      await audio.play().catch(() => {});
+    } catch {
+      setErrorMsg('ボイスの試聴リクエストに失敗しました');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCommitCandidate = async (cand: PreviewCandidate) => {
     setBusy(true);
     setErrorMsg(null);
@@ -364,6 +395,16 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
         >
           新規作成
         </Button>
+        {isPresetSelected && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleTestSelectedVoice}
+            disabled={busy || disabled}
+          >
+            試聴
+          </Button>
+        )}
         {isPresetSelected && (
           <Button
             variant="outline"

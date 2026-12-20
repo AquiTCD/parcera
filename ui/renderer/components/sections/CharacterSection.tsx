@@ -35,6 +35,35 @@ export const CharacterSection: React.FC<SectionProps> = ({
   const { speakersInfo, isFetchingTTS, retrySpeakers } = useLocalSpeakers(currentTTSProvider, ttsUrl);
   const googleApiKey = settings.tts?.providers?.google?.api_key;
   const { googleVoices, isFetchingGoogleVoice, retryGoogle } = useGoogleVoices(currentTTSProvider, googleApiKey);
+  const [aiTestText, setAiTestText] = React.useState('こんにちは！パルセラだよ。テスト発話です！');
+  const [aiTestBusy, setAiTestBusy] = React.useState(false);
+
+  const handleTestAISpeech = async () => {
+    setAiTestBusy(true);
+    try {
+      const port = settings.app?.port || 8676;
+      const scVoice = settings.tts?.providers?.speech_cpp?.voice;
+      const res = await fetch(`http://127.0.0.1:${port}/tts/test-ai-speech`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: aiTestText,
+          voice: currentTTSProvider === 'speech_cpp' && scVoice && scVoice !== 'none' ? scVoice : undefined,
+          speed: speedScale,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStatus({ message: `AI発話テスト失敗: ${data?.detail || res.status}`, type: 'error' });
+        return;
+      }
+      setStatus({ message: 'AI発話テストを再生キューに送信しました', type: 'success' });
+    } catch {
+      setStatus({ message: 'AI発話テストリクエストに失敗しました', type: 'error' });
+    } finally {
+      setAiTestBusy(false);
+    }
+  };
 
   const handleFetchSpeakers = async () => {
     setStatus({ message: 'キャラクターリストを取得中...', type: '' });
@@ -408,6 +437,29 @@ export const CharacterSection: React.FC<SectionProps> = ({
               )}
             </>
           )}
+
+          {/* AI 発話テスト（OBS AIアバターの口パク・AI音量スライダー確認用） */}
+          <div className="pt-2 border-t border-border/50 space-y-1.5">
+            <div className="text-xs text-muted-foreground">
+              AI 発話テスト（実際の AI 音声・OBS アバター口パク経路で再生）
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={aiTestText}
+                disabled={aiTestBusy}
+                onChange={(e) => setAiTestText(e.target.value)}
+                placeholder="テスト発話テキスト"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={aiTestBusy || !aiTestText.trim()}
+                onClick={handleTestAISpeech}
+              >
+                AI 発話テスト
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

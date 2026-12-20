@@ -373,6 +373,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 placeholder="読み上げ用ボイスを選択..."
                 value={twTts.voice || ''}
                 currentArgs={speechArgs}
+                speed={twTts.speed ?? 1.0}
                 otherReferencedVoices={aiVoiceClean ? [aiVoiceClean] : []}
                 disabled={!isSpeechCpp}
                 setStatus={setStatus}

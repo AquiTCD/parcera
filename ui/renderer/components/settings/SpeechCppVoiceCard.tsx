@@ -42,6 +42,7 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
       port={port}
       value={activeVoice}
       currentArgs={currentArgs}
+      speed={settings.tts?.settings?.speedScale}
       otherReferencedVoices={twitchTtsVoice ? [twitchTtsVoice] : []}
       setStatus={setStatus}
       onChangeVoice={(name, nextArgs) => {

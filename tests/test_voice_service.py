@@ -158,3 +158,83 @@ def test_speech_router_serializes_concurrent_starts():
     from src.routers import speech_router
 
     assert isinstance(speech_router._SPEECH_START_LOCK, asyncio.Lock)
+
+
+def test_voice_test_endpoint_returns_base64_and_validates():
+    import base64
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.routers.tts_router import create_tts_router
+
+    server = MagicMock()
+    server.config.settings = {
+        "tts": {"provider": "speech_cpp", "providers": {"speech_cpp": {"voice": "parcera"}}},
+    }
+    app = FastAPI()
+    app.include_router(create_tts_router(lambda: server))
+    client = TestClient(app)
+
+    assert client.post("/tts/voices/test", json={"voice": ""}).status_code == 400
+    assert client.post("/tts/voices/test", json={"voice": "none"}).status_code == 400
+    assert client.post("/tts/voices/test", json={"voice": "parcera", "text": "   "}).status_code == 400
+
+    with patch("src.routers.tts_router._synthesize_speech_cpp_wav", AsyncMock(return_value=b"RIFFwav")):
+        res = client.post("/tts/voices/test", json={"voice": "parcera", "text": "テスト", "speed": 1.1})
+        assert res.status_code == 200
+        assert base64.b64decode(res.json()["audio_base64"]) == b"RIFFwav"
+
+
+def test_ai_speech_endpoint_broadcasts_with_coordinator_and_releases():
+    import io
+    import wave
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.core.playback_coordinator import PlaybackCoordinator
+    from src.routers.tts_router import create_tts_router
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(48000)
+        wf.writeframes(b"\x00\x00" * 2400)
+    wav_bytes = buf.getvalue()
+
+    server = MagicMock()
+    server.config.settings = {
+        "tts": {
+            "provider": "speech_cpp",
+            "settings": {"speedScale": 1.2},
+            "providers": {"speech_cpp": {"voice": "parcera"}},
+        }
+    }
+    coord = PlaybackCoordinator(safety_margin_sec=0.5)
+    server.playback_coordinator = coord
+    server.get_ai_playback_clients.return_value = [("parcera-session", AsyncMock())]
+
+    broadcasts = []
+
+    async def fake_broadcast(payload):
+        broadcasts.append(payload)
+        if payload.get("type") == "final":
+            coord.notify_done(payload["utterance_id"], "parcera-session")
+
+    server._broadcast_json = fake_broadcast
+
+    app = FastAPI()
+    app.include_router(create_tts_router(lambda: server))
+    client = TestClient(app)
+
+    assert client.post("/tts/test-ai-speech", json={"text": "  "}).status_code == 400
+
+    with patch("src.routers.tts_router._synthesize_speech_cpp_wav", AsyncMock(return_value=wav_bytes)):
+        res = client.post("/tts/test-ai-speech", json={"text": "こんにちはテスト"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["success"] is True
+        assert body["text"] == "こんにちはテスト"
+        uid = body["utterance_id"]
+
+    assert [b["type"] for b in broadcasts] == ["start", "chunk", "final"]
+    assert all(b["utterance_id"] == uid for b in broadcasts)
+    assert coord.queue_size == 0
