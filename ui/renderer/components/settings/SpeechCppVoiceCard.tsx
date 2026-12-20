@@ -286,10 +286,12 @@ export const SpeechCppVoiceCard: React.FC<SpeechCppVoiceCardProps> = ({
           <div className="text-sm font-medium">新しい固定ボイスを作成</div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <div className="text-xs text-muted-foreground mb-1">ボイス名（英数字・_・-）</div>
+              <div className="text-xs text-muted-foreground mb-1">ボイス名（半角英数字・_・- のみ）</div>
               <Input
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => setNewName(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+                maxLength={32}
+                pattern="[a-zA-Z0-9_-]{1,32}"
                 placeholder="parcera_voice"
               />
             </div>
