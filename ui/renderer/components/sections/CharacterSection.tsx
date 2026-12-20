@@ -217,11 +217,57 @@ export const CharacterSection: React.FC<SectionProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="aivisspeech">AivisSpeech（ローカル推奨）</SelectItem>
+                <SelectItem value="speech_cpp">speech.cpp（Irodori-TTS v5 PDD4・高速）</SelectItem>
                 <SelectItem value="voicevox">VOICEVOX（ローカル）</SelectItem>
                 <SelectItem value="google">Google Cloud TTS</SelectItem>
               </SelectContent>
             </Select>
           </FieldRow>
+
+          {currentTTSProvider === 'speech_cpp' && (
+            <>
+              <FieldRow label="声の特徴 (voice_caption)">
+                <Input
+                  value={settings.tts?.providers?.speech_cpp?.voice_caption ?? ''}
+                  onChange={(e) => updateProvider('tts', 'speech_cpp', 'voice_caption', e.target.value)}
+                  placeholder="誰の声か（例: 落ち着いたクリアな女性の声 / 空欄でおまかせ）"
+                />
+              </FieldRow>
+
+              <FieldRow label="話し方 (instructions)">
+                <Input
+                  value={settings.tts?.providers?.speech_cpp?.instructions ?? ''}
+                  onChange={(e) => updateProvider('tts', 'speech_cpp', 'instructions', e.target.value)}
+                  placeholder="どう喋るか（例: 明るく元気な話し方 / 任意）"
+                />
+              </FieldRow>
+
+              <FieldRow label="デコーダー (codec_decoder)">
+                <Select
+                  value={settings.tts?.providers?.speech_cpp?.codec_decoder || defaultSettings?.tts?.providers?.speech_cpp?.codec_decoder || 'w768-48k'}
+                  onValueChange={(val) => updateProvider('tts', 'speech_cpp', 'codec_decoder', val)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="w768-48k">w768-48k（バランス推奨）</SelectItem>
+                    <SelectItem value="w384-48k">w384-48k（最速）</SelectItem>
+                    <SelectItem value="original">original（高品質基準）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FieldRow>
+
+              <SliderRow
+                label="話速"
+                value={speedScale}
+                min={0.5}
+                max={2}
+                step={0.05}
+                onChange={(val) => updateTTSSettings?.('speedScale', val)}
+              />
+            </>
+          )}
 
           {currentTTSProvider === 'google' && (
             <>

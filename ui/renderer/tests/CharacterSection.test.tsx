@@ -263,6 +263,29 @@ describe('CharacterSection', () => {
       expect(screen.queryByText(/エンジンのAPI URL/)).not.toBeInTheDocument();
       expect(screen.queryByText(/エンジン起動パス/)).not.toBeInTheDocument();
     });
+
+    it('renders speech_cpp fields when speech_cpp is selected', () => {
+      const scSettings = {
+        ...dummySettings,
+        tts: {
+          ...dummySettings.tts,
+          provider: 'speech_cpp',
+          providers: {
+            speech_cpp: {
+              voice_caption: '落ち着いたクリアな女性',
+              instructions: '明るく話す',
+              codec_decoder: 'w768-48k',
+            },
+          },
+        },
+      };
+      render(<CharacterSection {...mockProps} settings={scSettings as any} />);
+      expect(screen.getByText('声の特徴 (voice_caption)')).toBeInTheDocument();
+      expect(screen.getByText('話し方 (instructions)')).toBeInTheDocument();
+      expect(screen.getByText('デコーダー (codec_decoder)')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('落ち着いたクリアな女性')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('明るく話す')).toBeInTheDocument();
+    });
   });
 
   describe('見た目', () => {

@@ -128,6 +128,7 @@ export interface TTSSettingsConfig {
   providers?: {
     aivisspeech?: TTSProviderConfig;
     voicevox?: TTSProviderConfig;
+    speech_cpp?: TTSProviderConfig;
     google?: TTSProviderConfig;
     [key: string]: TTSProviderConfig | undefined;
   };
@@ -146,10 +147,19 @@ export interface TTSSettings {
 export interface TTSProviderConfig {
   api_url?: string;
   engine_path?: string;
+  health_path?: string;
+  model_dir?: string;
+  args?: string[];
+  model?: string;
   speaker_id?: number;
   style_id?: number;
   language?: string;
   voice?: string;
+  voice_caption?: string;
+  instructions?: string;
+  codec_decoder?: string;
+  response_format?: string;
+  speed?: number;
   speaking_rate?: number;
   pitch?: number;
   volume_gain_db?: number;
