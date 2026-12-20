@@ -276,7 +276,7 @@ export const AdvancedSection: React.FC<SectionProps> = ({
           <div className="space-y-4">
             <h4 className="text-sm font-semibold border-b border-border pb-2">STT</h4>
 
-            <FieldRow label="プロバイダー" restartRequired>
+            <FieldRow label="プロバイダー">
               <Select
                 value={settings.stt?.provider ?? 'moonshine'}
                 onValueChange={(val) => updateNested('stt', 'provider', val)}

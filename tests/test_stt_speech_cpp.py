@@ -133,3 +133,58 @@ def test_factory_does_not_auto_merge_specific_keywords():
     )
     assert isinstance(rec, SpeechCppRecognizer)
     assert rec.keywords == ["パルセラ"]
+
+
+@pytest.mark.asyncio
+async def test_config_reload_hot_swaps_stt_provider_and_engine_manager(monkeypatch):
+    from fastapi import FastAPI
+    from routers import config_router
+
+    fake_mgr = MagicMock()
+    fake_mgr.start = AsyncMock()
+    fake_mgr.stop = AsyncMock()
+
+    monkeypatch.setattr(config_router, "get_speech_status", lambda cfg, models: {"ready": True})
+    monkeypatch.setattr(config_router, "build_stt_engine_manager", lambda provider, cfg: fake_mgr)
+
+    server = MagicMock()
+    server.current_stt_provider = "moonshine"
+    server.current_tts_provider = "speech_cpp"
+    server.current_llm_provider = "gemini"
+    server.current_llm_hash = "{}"
+    server.stt_engine_manager = None
+    server.tts = None
+    server.factory.build_tts.return_value = MagicMock()
+    server.reload_llm = AsyncMock()
+
+    state = {"stt_provider": "speech_cpp"}
+
+    def fake_get(key, default=None):
+        return {
+            "stt": {"provider": state["stt_provider"], "providers": {"speech_cpp": {"model_spec": "haas-ja-v1.5"}}},
+            "tts": {"provider": "speech_cpp"},
+            "llm": {},
+        }.get(key, default)
+
+    server.config.get.side_effect = fake_get
+    server.reload_stt.side_effect = lambda: setattr(server, "current_stt_provider", state["stt_provider"])
+
+    app = FastAPI()
+    app.include_router(config_router.create_config_router(lambda: server))
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r1 = await client.post("/config/reload", json={})
+        assert r1.status_code == 200
+        assert r1.json()["restart_required"] is False
+        assert r1.json()["stt_active"] == "speech_cpp"
+        fake_mgr.start.assert_awaited_once()
+        assert server.stt_engine_manager is fake_mgr
+
+        state["stt_provider"] = "moonshine"
+        r2 = await client.post("/config/reload", json={})
+        assert r2.status_code == 200
+        assert r2.json()["restart_required"] is False
+        assert r2.json()["stt_active"] == "moonshine"
+        fake_mgr.stop.assert_awaited_once()
+        assert server.stt_engine_manager is None
