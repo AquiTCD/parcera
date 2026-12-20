@@ -43,8 +43,17 @@ pub async fn save_settings(
     // response is not blocked by Python startup time or a slow reload.
     let settings_clone = settings.clone();
     let app_clone = app_handle.clone();
+    let token_store = state.twitch_tokens.clone();
     tauri::async_runtime::spawn(async move {
         let restart_required = notify_python_reload(port, &settings_clone).await;
+        if settings_clone["twitch"]["enabled"].as_bool() == Some(true) {
+            if let Some(tokens) = token_store.load() {
+                if !is_python_twitch_initialized(port).await {
+                    log::info!("[Twitch] Enabled in settings with saved tokens; initializing Python backend...");
+                    crate::twitch::oauth::sync_tokens_with_python(port, &tokens).await;
+                }
+            }
+        }
         let _ = app_clone.emit("python-reload-done", restart_required);
     });
 
@@ -73,6 +82,23 @@ pub async fn update_setting(
     });
 
     Ok(OpResult::ok())
+}
+
+async fn is_python_twitch_initialized(port: u16) -> bool {
+    let url = python_url(port, "/twitch/status");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap_or_default();
+    if let Ok(resp) = client.get(&url).send().await {
+        if let Ok(body) = resp.json::<Value>().await {
+            return body
+                .get("initialized")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        }
+    }
+    false
 }
 
 async fn notify_python_reload(port: u16, settings: &Value) -> bool {

@@ -62,10 +62,13 @@ pub fn run() {
                 .to_string_lossy()
                 .into_owned();
 
+            let twitch_tokens = Arc::new(TwitchTokenStore::new(tokens_path));
+            let twitch_tokens_startup = twitch_tokens.clone();
+
             let state = AppState {
                 settings: Arc::new(Mutex::new(store)),
                 log_manager: log_manager.clone(),
-                twitch_tokens: Arc::new(TwitchTokenStore::new(tokens_path)),
+                twitch_tokens,
                 python_child: python_child.clone(),
             };
 
@@ -155,6 +158,10 @@ pub fn run() {
                 SidecarManager::new(log_manager, config_path, port, paths, python_child)
                     .start(app_handle)
                     .await;
+                if let Some(tokens) = twitch_tokens_startup.load() {
+                    log::info!("[Twitch] Found saved tokens; syncing with Python backend...");
+                    twitch::oauth::sync_tokens_with_python(port, &tokens).await;
+                }
             });
 
             Ok(())

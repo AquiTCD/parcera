@@ -95,7 +95,7 @@ fn parse_callback_params(path: &str) -> Option<(String, String)> {
     Some((code, state))
 }
 
-async fn sync_tokens_with_python(port: u16, tokens: &TwitchTokens) {
+pub async fn sync_tokens_with_python(port: u16, tokens: &TwitchTokens) {
     let url = build_sync_url(port);
     let body = serde_json::json!({
         "access_token": tokens.access_token,
