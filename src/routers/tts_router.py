@@ -6,9 +6,30 @@ Handles /tts/speakers endpoint for discovering available TTS speakers.
 import logging
 import os
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from core.engine import build_tts_engine_manager, resolve_engine_path
+from services.voice_service import (
+    cleanup_preview_session,
+    commit_voice_preview,
+    delete_voice,
+    generate_voice_previews,
+    list_voices,
+)
+
+
+class VoicePreviewRequest(BaseModel):
+    voice_caption: str
+    tag: str = ""
+    text: str = ""
+    count: int = 3
+
+
+class VoiceCommitRequest(BaseModel):
+    session_id: str
+    candidate_id: str
+    name: str
 
 logger = logging.getLogger(__name__)
 
@@ -73,5 +94,72 @@ def create_tts_router(get_server):
             if temp_manager:
                 await temp_manager.stop()
             return {"status": "error", "message": str(e)}
+
+    @router.get("/voices")
+    async def get_tts_voices():
+        """List saved *.voice.gguf presets for speech_cpp."""
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        return {"voices": list_voices(provider_cfg)}
+
+    @router.post("/voices/preview")
+    async def preview_tts_voices(req: VoicePreviewRequest):
+        """Generate candidate WAV previews from a short voice_caption."""
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        try:
+            return await generate_voice_previews(
+                provider_cfg,
+                voice_caption=req.voice_caption,
+                tag=req.tag,
+                text=req.text,
+                count=req.count,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            logger.error(f"Failed to generate voice previews: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @router.post("/voices/commit")
+    async def commit_tts_voice(req: VoiceCommitRequest):
+        """Burn the selected preview WAV into a .voice.gguf preset and delete temp files."""
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        try:
+            return await commit_voice_preview(
+                provider_cfg,
+                session_id=req.session_id,
+                candidate_id=req.candidate_id,
+                name=req.name,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:
+            logger.error(f"Failed to commit voice preset: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @router.delete("/voices/preview/{session_id}")
+    async def discard_tts_voice_preview(session_id: str):
+        """Discard temporary preview WAVs when the user cancels the wizard."""
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        cleanup_preview_session(provider_cfg, session_id)
+        return {"status": "ok"}
+
+    @router.delete("/voices/{name}")
+    async def remove_tts_voice(name: str):
+        """Delete a saved .voice.gguf preset."""
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        try:
+            deleted = delete_voice(provider_cfg, name)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Voice '{name}' not found.")
+        return {"status": "ok", "name": name}
 
     return router
