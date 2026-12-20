@@ -29,6 +29,7 @@ export const Settings: React.FC = () => {
     updateNested,
     updateProvider,
     updateTTSSettings,
+    updateTwitchTTSSettings,
   } = useSettingsState(null);
 
   const [defaultSettings, setDefaultSettings] = useState<ParceraSettings | null>(null);
@@ -126,6 +127,7 @@ export const Settings: React.FC = () => {
     updateNested,
     updateProvider,
     updateTTSSettings,
+    updateTwitchTTSSettings,
     setStatus,
     handleSelectDir,
   };

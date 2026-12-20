@@ -67,6 +67,24 @@ export function useSettingsState(initial: ParceraSettings | null) {
     });
   };
 
+  const updateTwitchTTSSettings = (key: string, value: any) => {
+    setSettings((prev) => {
+      if (!prev) return null;
+      const currentTwitch = prev.twitch || {};
+      const currentTts = currentTwitch.tts || {};
+      return {
+        ...prev,
+        twitch: {
+          ...currentTwitch,
+          tts: {
+            ...currentTts,
+            [key]: value,
+          },
+        },
+      };
+    });
+  };
+
   return {
     settings,
     setSettings,
@@ -74,5 +92,6 @@ export function useSettingsState(initial: ParceraSettings | null) {
     updateNested,
     updateProvider,
     updateTTSSettings,
+    updateTwitchTTSSettings,
   };
 }

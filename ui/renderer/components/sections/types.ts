@@ -8,6 +8,7 @@ export interface SectionProps {
   updateNested: (category: keyof ParceraSettings, key: string, value: unknown) => void;
   updateProvider: (category: 'llm' | 'stt' | 'tts', providerName: string, key: string, value: unknown) => void;
   updateTTSSettings?: (key: string, value: unknown) => void;
+  updateTwitchTTSSettings?: (key: string, value: unknown) => void;
   setStatus: React.Dispatch<React.SetStateAction<{ message: string; type: 'success' | 'error' | '' }>>;
   handleSelectDir?: (target: 'user' | 'ai') => Promise<void>;
 }

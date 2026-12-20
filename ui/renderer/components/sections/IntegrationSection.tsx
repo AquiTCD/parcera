@@ -12,15 +12,76 @@ import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Separator } from '../ui/separator';
 import { useTwitchAuth } from '../../hooks/useTwitchAuth';
+import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
+import { SpeechCppVoicePicker } from '../settings/SpeechCppVoicePicker';
+
+const DEFAULT_SPEECH_CPP_ARGS = [
+  'serve',
+  'irodori-tts-v5-pdd4',
+  '--host',
+  '127.0.0.1',
+  '--port',
+  '18080',
+  '--codec-decoder',
+  'w768-48k',
+];
 
 export const IntegrationSection: React.FC<SectionProps> = ({
   settings,
   defaultSettings,
   updateNested,
+  updateProvider,
+  updateTwitchTTSSettings,
   setStatus,
 }) => {
   const { isAuthorized, handleStartAuth, handleClearAuth } = useTwitchAuth(setStatus);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [obsTtsConnected, setObsTtsConnected] = useState(false);
+  const [testTtsText, setTestTtsText] = useState('これはコメント読み上げのテストです！');
+  const [testTtsBusy, setTestTtsBusy] = useState(false);
+
+  const port = settings.app?.port || DEFAULT_PORT;
+  const ttsProvider = settings.tts?.provider || 'aivisspeech';
+  const isSpeechCpp = ttsProvider === 'speech_cpp';
+  const tw = settings.twitch || {};
+  const twDefault = defaultSettings?.twitch || {};
+  const twTts = tw.tts || {};
+  const twTtsDefault = twDefault.tts || {};
+  const aiVoice = settings.tts?.providers?.speech_cpp?.voice;
+  const aiVoiceClean = aiVoice && aiVoice !== 'none' ? aiVoice : '';
+  const speechArgs = Array.isArray(settings.tts?.providers?.speech_cpp?.args)
+    ? settings.tts.providers.speech_cpp.args
+    : Array.isArray(defaultSettings?.tts?.providers?.speech_cpp?.args)
+      ? defaultSettings.tts.providers.speech_cpp.args
+      : DEFAULT_SPEECH_CPP_ARGS;
+
+  const setTwTts = (key: string, value: unknown) => {
+    if (updateTwitchTTSSettings) {
+      updateTwitchTTSSettings(key, value);
+    } else {
+      updateNested('twitch', 'tts', { ...twTts, [key]: value });
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const fetchTtsStatus = async () => {
+      try {
+        const res = await fetch(buildServerUrl(port, '/twitch/tts-status'));
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) setObsTtsConnected(Boolean(data?.obs_connected));
+      } catch {
+        // Server may be offline in tests/dev
+      }
+    };
+    void fetchTtsStatus();
+    const timer = setInterval(() => void fetchTtsStatus(), 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [port]);
 
   useEffect(() => {
     if (!isAuthorized) return;
@@ -40,14 +101,46 @@ export const IntegrationSection: React.FC<SectionProps> = ({
     return () => clearInterval(interval);
   }, [isAuthorized, !!sessionId]);
 
-  const tw = settings.twitch || {};
-  const twDefault = defaultSettings?.twitch || {};
-
   const handleTestEvent = async (type: string) => {
     try {
       await api.twitchTestEvent(type);
     } catch {
       // ignore
+    }
+  };
+
+  const handleCopyObsTtsUrl = async () => {
+    try {
+      const res = await fetch(buildServerUrl(port, '/config/obs-tts-html-path'));
+      if (!res.ok) throw new Error('failed');
+      const data = await res.json();
+      const baseUri = String(data?.file_uri || '');
+      const url = `${baseUri}${baseUri.includes('?') ? '&' : '?'}port=${port}`;
+      await navigator.clipboard.writeText(url);
+      setStatus({ message: 'OBS 読み上げソースURLをコピーしました', type: 'success' });
+    } catch {
+      setStatus({ message: 'OBS 読み上げソースURLの取得に失敗しました', type: 'error' });
+    }
+  };
+
+  const handleTestTts = async () => {
+    setTestTtsBusy(true);
+    try {
+      const res = await fetch(buildServerUrl(port, '/twitch/test-tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: testTtsText, user_name: 'テストユーザー' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStatus({ message: `テスト読み上げ失敗: ${data?.detail || res.status}`, type: 'error' });
+        return;
+      }
+      setStatus({ message: 'テスト読み上げをキューに送信しました', type: 'success' });
+    } catch {
+      setStatus({ message: 'テスト読み上げリクエストに失敗しました', type: 'error' });
+    } finally {
+      setTestTtsBusy(false);
     }
   };
 
@@ -186,6 +279,191 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 placeholder=""
               />
             </FieldRow>
+          </div>
+
+          <Separator />
+
+          {/* コメント読み上げ */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">コメント読み上げ</h4>
+                  {obsTtsConnected && <Badge variant="success">OBS 読み上げ接続済み</Badge>}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  画面外の別人格ボイスで Twitch チャットを読み上げます（AI の口パク・マイク認識は止めません）。
+                </p>
+              </div>
+              <Switch
+                checked={Boolean(twTts.enabled)}
+                disabled={!isSpeechCpp}
+                onCheckedChange={(v) => setTwTts('enabled', v)}
+              />
+            </div>
+
+            {!isSpeechCpp && (
+              <div className="rounded-md border border-dashed border-border/80 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                コメント読み上げは TTS エンジンに <code>speech.cpp</code> を選択しているときのみ利用できます。
+                AivisSpeech / VOICEVOX 利用時は OneComme と併用してください。
+              </div>
+            )}
+
+            <div className={`space-y-4 ${!isSpeechCpp ? 'opacity-60' : ''}`}>
+              <SpeechCppVoicePicker
+                port={port}
+                label="読み上げボイス (.voice.gguf)"
+                placeholder="読み上げ用ボイスを選択..."
+                value={twTts.voice || ''}
+                currentArgs={speechArgs}
+                otherReferencedVoices={aiVoiceClean ? [aiVoiceClean] : []}
+                disabled={!isSpeechCpp}
+                setStatus={setStatus}
+                onChangeVoice={(name, nextArgs) => {
+                  updateProvider('tts', 'speech_cpp', 'args', nextArgs);
+                  setTwTts('voice', name);
+                }}
+                onDeleteVoice={(_name, nextArgs) => {
+                  updateProvider('tts', 'speech_cpp', 'args', nextArgs);
+                  setTwTts('voice', '');
+                }}
+              />
+
+              <div className="grid grid-cols-2 gap-4">
+                <FieldRow label="出力先モード">
+                  <Select
+                    value={twTts.output_mode || 'auto'}
+                    disabled={!isSpeechCpp}
+                    onValueChange={(v) => setTwTts('output_mode', v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">自動（OBS 接続中は OBS / 未接続は本体）</SelectItem>
+                      <SelectItem value="obs_only">OBS 読み上げソースのみ</SelectItem>
+                      <SelectItem value="app_only">本体のみ（口パク無し）</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FieldRow>
+                <FieldRow label="話速（未指定は標準）">
+                  <Input
+                    type="number"
+                    step="0.05"
+                    min="0.5"
+                    max="2.0"
+                    disabled={!isSpeechCpp}
+                    value={twTts.speed ?? ''}
+                    onChange={(e) => setTwTts('speed', e.target.value === '' ? null : Number(e.target.value))}
+                    placeholder="1.0"
+                  />
+                </FieldRow>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleCopyObsTtsUrl}>
+                  OBS 読み上げソースURLをコピー
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  OBS ブラウザソースで「OBS 経由で音声を制御」を ON にしてください。
+                </span>
+              </div>
+
+              {/* テスト読み上げ（認証ガード外） */}
+              <div className="flex items-center gap-2">
+                <Input
+                  value={testTtsText}
+                  disabled={!isSpeechCpp || testTtsBusy}
+                  onChange={(e) => setTestTtsText(e.target.value)}
+                  placeholder="テスト読み上げ文"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!isSpeechCpp || testTtsBusy || !twTts.voice}
+                  onClick={handleTestTts}
+                >
+                  テスト読み上げ
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="flex items-center justify-between rounded border px-3 py-2">
+                  <Label className="text-xs">ユーザー名を読む</Label>
+                  <Switch
+                    checked={twTts.read_user_name !== false}
+                    disabled={!isSpeechCpp}
+                    onCheckedChange={(v) => setTwTts('read_user_name', v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded border px-3 py-2">
+                  <Label className="text-xs">URL を省略置換</Label>
+                  <Switch
+                    checked={twTts.replace_urls !== false}
+                    disabled={!isSpeechCpp}
+                    onCheckedChange={(v) => setTwTts('replace_urls', v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded border px-3 py-2">
+                  <Label className="text-xs">! コマンドを除外</Label>
+                  <Switch
+                    checked={twTts.ignore_commands !== false}
+                    disabled={!isSpeechCpp}
+                    onCheckedChange={(v) => setTwTts('ignore_commands', v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded border px-3 py-2">
+                  <Label className="text-xs">エモートを除去</Label>
+                  <Switch
+                    checked={twTts.strip_emotes !== false}
+                    disabled={!isSpeechCpp}
+                    onCheckedChange={(v) => setTwTts('strip_emotes', v)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <FieldRow label="名前フォーマット">
+                  <Input
+                    disabled={!isSpeechCpp}
+                    value={twTts.name_format ?? twTtsDefault.name_format ?? '{user}さん、{text}'}
+                    onChange={(e) => setTwTts('name_format', e.target.value)}
+                  />
+                </FieldRow>
+                <FieldRow label="URL 置換テキスト">
+                  <Input
+                    disabled={!isSpeechCpp}
+                    value={twTts.url_replacement ?? twTtsDefault.url_replacement ?? 'URL省略'}
+                    onChange={(e) => setTwTts('url_replacement', e.target.value)}
+                  />
+                </FieldRow>
+                <FieldRow label="最大文字数（0=無制限）">
+                  <Input
+                    type="number"
+                    min="0"
+                    disabled={!isSpeechCpp}
+                    value={twTts.max_chars ?? twTtsDefault.max_chars ?? 80}
+                    onChange={(e) => setTwTts('max_chars', Number(e.target.value))}
+                  />
+                </FieldRow>
+                <FieldRow label="文字数超過サフィックス">
+                  <Input
+                    disabled={!isSpeechCpp}
+                    value={twTts.truncation_suffix ?? twTtsDefault.truncation_suffix ?? '以下略'}
+                    onChange={(e) => setTwTts('truncation_suffix', e.target.value)}
+                  />
+                </FieldRow>
+                <FieldRow label="読み上げキュー上限（0=無制限）">
+                  <Input
+                    type="number"
+                    min="0"
+                    disabled={!isSpeechCpp}
+                    value={twTts.max_queue_size ?? twTtsDefault.max_queue_size ?? 20}
+                    onChange={(e) => setTwTts('max_queue_size', Number(e.target.value))}
+                  />
+                </FieldRow>
+              </div>
+            </div>
           </div>
 
           <Separator />
