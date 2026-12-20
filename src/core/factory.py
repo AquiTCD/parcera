@@ -262,7 +262,7 @@ class ParceraComponentFactory:
                 voice_caption=sc_cfg.get("voice_caption") or None,
                 codec_decoder=sc_cfg.get("codec_decoder") or None,
                 seed=seed,
-                continue_speech=bool(sc_cfg.get("continue_speech", True)),
+                continue_speech=bool(sc_cfg.get("continue_speech", False)),
                 continuation_gap_sec=float(sc_cfg.get("continuation_gap_sec", 3.5)),
                 timeout=float(sc_cfg.get("timeout", 30.0)),
                 debug=self.config.verbose,

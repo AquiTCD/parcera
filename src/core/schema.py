@@ -157,7 +157,7 @@ class SpeechCppConfig(BaseModel):
     codec_decoder: str = Field(default="w768-48k")
     response_format: str = Field(default="wav")
     seed: Optional[int] = Field(default=42)
-    continue_speech: bool = Field(default=True)
+    continue_speech: bool = Field(default=False)
     continuation_gap_sec: float = Field(default=3.5)
     api_key: str = Field(default="")
 

@@ -169,7 +169,7 @@ def test_build_tts_speech_cpp():
             voice_caption="落ち着いた女性",
             codec_decoder="w768-48k",
             seed=None,
-            continue_speech=True,
+            continue_speech=False,
             continuation_gap_sec=3.5,
             timeout=30.0,
             debug=False,
