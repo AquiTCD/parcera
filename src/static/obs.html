@@ -130,7 +130,7 @@
     var weightedSum = 0, totalAmp = 0;
     for (var i = 0; i < aiFreqBuf.length; i++) {
       var hz = (i / aiFreqBuf.length) * nyquist;
-      if (hz <= AI_LOW_FREQ_CUTOFF) continue;
+      if (hz <= AI_LOW_FREQ_CUTOFF || hz > 8000) continue;
       var amp = Math.pow(10, aiFreqBuf[i] / 20); // dB → linear
       weightedSum += amp * hz;
       totalAmp    += amp;
