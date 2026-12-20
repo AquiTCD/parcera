@@ -151,9 +151,22 @@ def create_tts_router(get_server):
 
     @router.delete("/voices/{name}")
     async def remove_tts_voice(name: str):
-        """Delete a saved .voice.gguf preset."""
+        """Delete a saved .voice.gguf preset unless referenced by AI or Twitch TTS."""
         server = get_server()
-        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        settings = server.config.settings
+        ai_voice = settings.get("tts", {}).get("providers", {}).get("speech_cpp", {}).get("voice", "")
+        twitch_tts_voice = settings.get("twitch", {}).get("tts", {}).get("voice", "")
+        in_use_by = []
+        if ai_voice and ai_voice == name:
+            in_use_by.append("AI TTS")
+        if twitch_tts_voice and twitch_tts_voice == name:
+            in_use_by.append("Twitch読み上げ")
+        if in_use_by:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Voice '{name}' is currently in use by {', '.join(in_use_by)}.",
+            )
+        provider_cfg = settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
         try:
             deleted = delete_voice(provider_cfg, name)
         except ValueError as e:
