@@ -98,7 +98,7 @@ def format_twitch_comment(
     replace_urls = bool(_cfg_get(cfg, "replace_urls", True))
     if replace_urls:
         url_replacement = str(_cfg_get(cfg, "url_replacement", "URL省略"))
-        body = _URL_RE.sub(url_replacement, body)
+        body = _URL_RE.sub(lambda _: url_replacement, body)
 
     body = _WHITESPACE_RE.sub(" ", body).strip()
     if not body:
@@ -113,6 +113,10 @@ def format_twitch_comment(
     clean_user = user_name.strip() if isinstance(user_name, str) else ""
     if read_user_name and clean_user:
         name_format = str(_cfg_get(cfg, "name_format", "{user}さん、{text}"))
-        return name_format.replace("{user}", clean_user).replace("{text}", body)
+        return re.sub(
+            r"\{user\}|\{text\}",
+            lambda m: clean_user if m.group(0) == "{user}" else body,
+            name_format,
+        )
 
     return body

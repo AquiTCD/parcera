@@ -141,6 +141,8 @@ def test_delete_voice_router_blocks_referenced_voices():
     with patch("src.routers.tts_router.delete_voice") as mock_del:
         r_ai = client.delete("/tts/voices/ai_voice")
         assert r_ai.status_code == 409
+        r_ai_ws = client.delete("/tts/voices/%20ai_voice%20")
+        assert r_ai_ws.status_code == 409
         r_tw = client.delete("/tts/voices/reader_voice")
         assert r_tw.status_code == 409
         mock_del.assert_not_called()

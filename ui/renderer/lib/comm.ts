@@ -244,25 +244,33 @@ export async function handleServerMessage(data: ServerMessage): Promise<void> {
     return;
   }
 
-  if (data.type === 'start' || data.type === 'thinking') {
-    // Do NOT flush in-flight audio — server FIFO coordinator serializes turns.
-    // Only bind a new utterance_id when no prior turn is still waiting to finish playback.
-    if (data.utterance_id && (!activeUtteranceId || isQueueIdle())) {
+  if (data.type === 'thinking') {
+    // Never overwrite an active turn waiting for its final/playback_done.
+    if (data.utterance_id && !activeUtteranceId) {
       activeUtteranceId = data.utterance_id;
       turnFinalReceived = false;
     }
-    logStatus(data.type === 'thinking' ? `Thinking: ${data.text}` : 'AI Responding...');
+    logStatus(`Thinking: ${data.text}`);
+  } else if (data.type === 'start') {
+    // Do NOT flush in-flight audio — server FIFO coordinator serializes turns.
+    if (data.utterance_id && (!activeUtteranceId || (turnFinalReceived && isQueueIdle()))) {
+      activeUtteranceId = data.utterance_id;
+      turnFinalReceived = false;
+    }
+    logStatus('AI Responding...');
   } else if (data.type === 'chunk' && data.audio_data) {
-    if (data.utterance_id && (!activeUtteranceId || isQueueIdle())) {
+    if (data.utterance_id && (!activeUtteranceId || (turnFinalReceived && isQueueIdle()))) {
       activeUtteranceId = data.utterance_id;
       turnFinalReceived = false;
     }
     enqueueAudioChunk(data.audio_data);
   } else if (data.type === 'stop' || data.type === 'final' || data.type === 'error') {
-    if (data.utterance_id && (!activeUtteranceId || activeUtteranceId === data.utterance_id)) {
-      activeUtteranceId = data.utterance_id;
-      turnFinalReceived = true;
-    } else if (!data.utterance_id) {
+    if (data.utterance_id) {
+      if (!activeUtteranceId || activeUtteranceId === data.utterance_id) {
+        activeUtteranceId = data.utterance_id;
+        turnFinalReceived = true;
+      }
+    } else if (!activeUtteranceId) {
       turnFinalReceived = true;
     }
     if (isQueueIdle()) {

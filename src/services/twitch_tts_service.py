@@ -37,6 +37,7 @@ class TwitchTTSService:
         text: str,
         twitch_tts_cfg: Dict[str, Any],
         speech_cfg: Dict[str, Any],
+        cancel_check: Optional[Any] = None,
     ) -> bytes:
         """Synthesize a single comment WAV using speech.cpp OpenAI-compatible API."""
         api_url = str(speech_cfg.get("api_url", "http://127.0.0.1:18080")).rstrip("/")
@@ -63,6 +64,8 @@ class TwitchTTSService:
 
         client = self._get_http_client()
         async with self._synth_lock:
+            if callable(cancel_check) and cancel_check():
+                return b""
             res = await client.post(f"{api_url}/v1/audio/speech", json=payload, headers=headers)
             res.raise_for_status()
             return res.content
@@ -70,11 +73,12 @@ class TwitchTTSService:
     def _select_target(self, output_mode: str) -> Optional[Tuple[str, str, Any]]:
         """Choose exactly one destination socket at playback time (zero double-play)."""
         obs_ws = getattr(self.server, "_tts_ws", None)
+        obs_client_id = getattr(self.server, "_tts_client_id", None) or "obs-tts"
         if output_mode == "obs_only":
-            return ("tts_play", "obs-tts", obs_ws) if obs_ws is not None else None
+            return ("tts_play", obs_client_id, obs_ws) if obs_ws is not None else None
 
         if output_mode == "auto" and obs_ws is not None:
-            return ("tts_play", "obs-tts", obs_ws)
+            return ("tts_play", obs_client_id, obs_ws)
 
         get_primary = getattr(self.server, "get_primary_ai_client", None)
         if callable(get_primary):
@@ -138,7 +142,14 @@ class TwitchTTSService:
         coord: PlaybackCoordinator,
     ) -> None:
         try:
-            wav_bytes = await self.synthesize_comment(formatted_text, twitch_tts_cfg, speech_cfg)
+            if ticket.cancelled:
+                return
+            wav_bytes = await self.synthesize_comment(
+                formatted_text,
+                twitch_tts_cfg,
+                speech_cfg,
+                cancel_check=lambda: ticket.cancelled,
+            )
             if not wav_bytes or ticket.cancelled:
                 return
 

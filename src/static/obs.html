@@ -180,28 +180,42 @@
       maybeFinishAITurn();
       return;
     }
+    if (!audioCtx) {
+      audioQueue.length = 0;
+      isAIPlaying = false;
+      isDecoding = false;
+      currentAISource = null;
+      maybeFinishAITurn();
+      return;
+    }
     isAIPlaying = true;
     isDecoding = true;
     var b64 = audioQueue.shift();
-    var raw = atob(b64);
-    var buf = new Uint8Array(raw.length);
-    for (var i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
-    audioCtx.decodeAudioData(buf.buffer, function (decoded) {
-      var src = audioCtx.createBufferSource();
-      src.buffer = decoded;
-      src.connect(aiAnalyser);
-      currentAISource = src;
-      isDecoding = false;
-      src.onended = function () {
+    try {
+      var raw = atob(b64);
+      var buf = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+      audioCtx.decodeAudioData(buf.buffer, function (decoded) {
+        var src = audioCtx.createBufferSource();
+        src.buffer = decoded;
+        src.connect(aiAnalyser);
+        currentAISource = src;
+        isDecoding = false;
+        src.onended = function () {
+          currentAISource = null;
+          playNextChunk();
+        };
+        src.start();
+      }, function () {
+        isDecoding = false;
         currentAISource = null;
         playNextChunk();
-      };
-      src.start();
-    }, function () {
+      });
+    } catch (_) {
       isDecoding = false;
       currentAISource = null;
       playNextChunk();
-    });
+    }
   }
 
   function playTwitchTTSDirect(utteranceId, b64) {
@@ -330,23 +344,31 @@
         if (avatarType === 'ai') {
           if (d.type === 'twitch_tts_play') {
             playTwitchTTSDirect(d.utterance_id, d.audio_data);
-          } else if (d.type === 'start' || d.type === 'thinking') {
+          } else if (d.type === 'thinking') {
+            // Never overwrite an active turn waiting for its final/playback_done.
+            if (d.utterance_id && !activeUtteranceId) {
+              activeUtteranceId = d.utterance_id;
+              turnFinalReceived = false;
+            }
+          } else if (d.type === 'start') {
             // Do NOT flush in-flight audio — server FIFO coordinator serializes turns.
-            if (d.utterance_id && (!activeUtteranceId || isAIQueueIdle())) {
+            if (d.utterance_id && (!activeUtteranceId || (turnFinalReceived && isAIQueueIdle()))) {
               activeUtteranceId = d.utterance_id;
               turnFinalReceived = false;
             }
           } else if (d.type === 'chunk' && d.audio_data) {
-            if (d.utterance_id && (!activeUtteranceId || isAIQueueIdle())) {
+            if (d.utterance_id && (!activeUtteranceId || (turnFinalReceived && isAIQueueIdle()))) {
               activeUtteranceId = d.utterance_id;
               turnFinalReceived = false;
             }
             enqueueAIChunk(d.audio_data);
           } else if (d.type === 'stop' || d.type === 'final' || d.type === 'error') {
-            if (d.utterance_id && (!activeUtteranceId || activeUtteranceId === d.utterance_id)) {
-              activeUtteranceId = d.utterance_id;
-              turnFinalReceived = true;
-            } else if (!d.utterance_id) {
+            if (d.utterance_id) {
+              if (!activeUtteranceId || activeUtteranceId === d.utterance_id) {
+                activeUtteranceId = d.utterance_id;
+                turnFinalReceived = true;
+              }
+            } else if (!activeUtteranceId) {
               turnFinalReceived = true;
             }
             maybeFinishAITurn();

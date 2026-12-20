@@ -108,3 +108,10 @@ def test_name_format_safe_replace_and_pydantic_cfg():
 
     # Whitespace normalization
     assert format_twitch_comment("アキ", "  やっほー\n  元気？  ", cfg) == "アキさん、やっほー 元気？"
+
+    # Backslash in url_replacement must not crash re.sub
+    cfg_bs = {"replace_urls": True, "url_replacement": r"link\1", "read_user_name": False}
+    assert format_twitch_comment("アキ", "https://example.com", cfg_bs) == r"link\1"
+
+    # Single-pass name_format replacement prevents double-substitution when user contains {text}
+    assert format_twitch_comment("{text}", "本文", cfg) == "{text}さん、本文"

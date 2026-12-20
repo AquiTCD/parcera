@@ -24,6 +24,14 @@ def test_calculate_wav_duration_seconds():
     assert calculate_wav_duration_seconds(b"") == 0.0
     assert calculate_wav_duration_seconds(b"not-a-wav", default_sec=3.0) == 3.0
 
+    # Streaming/unknown WAV header with absurd duration falls back to default_sec
+    fake_stream = bytearray(wav)
+    # Patch data chunk size and RIFF size to simulate huge frame count
+    import struct
+    data_idx = fake_stream.index(b"data")
+    fake_stream[data_idx + 4 : data_idx + 8] = struct.pack("<I", 0x7FFFFF00)
+    assert calculate_wav_duration_seconds(bytes(fake_stream), default_sec=4.0) == 4.0
+
 
 @pytest.mark.asyncio
 async def test_fifo_ticket_order_even_if_second_synthesizes_faster():

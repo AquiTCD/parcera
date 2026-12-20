@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 
 # Suppress transformers "PyTorch was not found" warning (we use MLX, not PyTorch)
@@ -52,29 +53,39 @@ logger = logging.getLogger(__name__)
 
 class InternalWebSocket:
     """A virtual WebSocket bridge that satisfies aiavatar's requirements and broadcasts responses to the UI."""
-    def __init__(self, server):
+    def __init__(self, server, playback_coordinator=None):
         self.server = server
+        self.playback_coordinator = playback_coordinator
 
     async def send_text(self, text: str):
         # Forward text messages to all real UI sockets
-        for sid, ws in getattr(self.server, "websockets", {}).items():
+        for sid, ws in list(getattr(self.server, "websockets", {}).items()):
             if sid != TWITCH_SESSION_ID:
-                try: await ws.send_text(text)
-                except Exception: pass
+                try:
+                    await ws.send_text(text)
+                except Exception:
+                    if self.playback_coordinator is not None:
+                        self.playback_coordinator.on_client_disconnected(sid)
 
     async def send_json(self, data: dict):
         # Forward JSON messages (thinking, commands) to all real UI sockets
-        for sid, ws in getattr(self.server, "websockets", {}).items():
+        for sid, ws in list(getattr(self.server, "websockets", {}).items()):
             if sid != TWITCH_SESSION_ID:
-                try: await ws.send_json(data)
-                except Exception: pass
+                try:
+                    await ws.send_json(data)
+                except Exception:
+                    if self.playback_coordinator is not None:
+                        self.playback_coordinator.on_client_disconnected(sid)
 
     async def send_bytes(self, data: bytes):
         # Forward binary messages (audio) to all real UI sockets
-        for sid, ws in getattr(self.server, "websockets", {}).items():
+        for sid, ws in list(getattr(self.server, "websockets", {}).items()):
             if sid != TWITCH_SESSION_ID:
-                try: await ws.send_bytes(data)
-                except Exception: pass
+                try:
+                    await ws.send_bytes(data)
+                except Exception:
+                    if self.playback_coordinator is not None:
+                        self.playback_coordinator.on_client_disconnected(sid)
 
     async def close(self, code: int = 1000, reason: str = ""):
         pass
@@ -93,6 +104,7 @@ class ParceraServer(ParceraAvatarBase):
         self.controller = InteractionController(self, self.config)
         self.playback_coordinator = PlaybackCoordinator()
         self._tts_ws: Optional[WebSocket] = None
+        self._tts_client_id: Optional[str] = None
         self.twitch_tts_service = TwitchTTSService(self)
         self.twitch_service = TwitchService(self)
 
@@ -254,17 +266,20 @@ class ParceraServer(ParceraAvatarBase):
 
     async def _broadcast_json(self, data: dict) -> None:
         """Broadcast a JSON message to all real WebSocket clients (skip internal bridges)."""
-        for sid, ws in self.aiavatar_server.websockets.items():
+        for sid, ws in list(self.aiavatar_server.websockets.items()):
             if sid != TWITCH_SESSION_ID:
                 try:
                     await ws.send_json(data)
                 except Exception:
-                    pass
+                    self.playback_coordinator.on_client_disconnected(sid)
 
     def _sync_to_server(self):
         """Update components and specific settings on the server instance (useful after hot-swapping)."""
         # Register/Ensure an internal bridge for Twitch responses
-        self.aiavatar_server.websockets[TWITCH_SESSION_ID] = InternalWebSocket(self.aiavatar_server)
+        self.aiavatar_server.websockets[TWITCH_SESSION_ID] = InternalWebSocket(
+            self.aiavatar_server,
+            playback_coordinator=self.playback_coordinator,
+        )
 
         self.aiavatar_server.llm = self.llm
         self.aiavatar_server.stt = self.stt
@@ -549,15 +564,19 @@ app.include_router(parcera_server.aiavatar_server.get_websocket_router())
 async def twitch_tts_websocket(websocket: WebSocket):
     """Dedicated single-client WebSocket for OBS comment TTS browser source."""
     await websocket.accept()
+    cid = f"obs-tts:{uuid.uuid4().hex}"
     prev = parcera_server._tts_ws
+    prev_cid = parcera_server._tts_client_id
     parcera_server._tts_ws = websocket
+    parcera_server._tts_client_id = cid
     if prev is not None and prev is not websocket:
         try:
             await prev.close(code=4000, reason="replaced")
         except Exception:
             pass
-        parcera_server.playback_coordinator.on_client_disconnected("obs-tts")
-    logger.info("OBS TTS WebSocket connected.")
+        if prev_cid:
+            parcera_server.playback_coordinator.on_client_disconnected(prev_cid)
+    logger.info("OBS TTS WebSocket connected (%s).", cid)
     try:
         while True:
             raw = await websocket.receive_text()
@@ -568,14 +587,15 @@ async def twitch_tts_websocket(websocket: WebSocket):
             if data.get("type") == "playback_done":
                 utterance_id = data.get("utterance_id")
                 if utterance_id:
-                    parcera_server.playback_coordinator.notify_done(str(utterance_id), "obs-tts")
+                    parcera_server.playback_coordinator.notify_done(str(utterance_id), cid)
     except WebSocketDisconnect:
         pass
     finally:
         if parcera_server._tts_ws is websocket:
             parcera_server._tts_ws = None
-            parcera_server.playback_coordinator.on_client_disconnected("obs-tts")
-            logger.info("OBS TTS WebSocket disconnected.")
+            parcera_server._tts_client_id = None
+            parcera_server.playback_coordinator.on_client_disconnected(cid)
+            logger.info("OBS TTS WebSocket disconnected (%s).", cid)
 
 
 if __name__ == "__main__":

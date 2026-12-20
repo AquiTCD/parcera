@@ -222,3 +222,40 @@ def test_twitch_router_tts_status_and_test_tts():
     assert res.status_code == 200
     assert res.json()["queued"] is True
     server.twitch_tts_service.enqueue_comment.assert_awaited_once_with("アキ", "テスト", force=True)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_ticket_skips_synthesis_http_post():
+    server = _make_server()
+    svc = TwitchTTSService(server)
+    mock_client = AsyncMock()
+    mock_client.is_closed = False
+    svc._http_client = mock_client
+
+    # Pre-cancelled ticket must NOT call client.post
+    res = await svc.synthesize_comment(
+        "テスト",
+        {"voice": "reader"},
+        {"api_url": "http://127.0.0.1:18080"},
+        cancel_check=lambda: True,
+    )
+    assert res == b""
+    mock_client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_twitch_client_tts_callback_exception_does_not_block_ai_callback():
+    client = TwitchClient("cid", "secret")
+    client.update_settings(wake_word="パルセラ")
+    client.on_tts_message_callback = AsyncMock(side_effect=RuntimeError("tts boom"))
+    ai_cb = AsyncMock()
+    client.on_message_callback = ai_cb
+
+    msg = MagicMock()
+    msg.user.name = "bob"
+    msg.user.display_name = "ボブ"
+    msg.text = "パルセラ助けて"
+    msg.emotes = None
+
+    await client._on_chat_message(msg)
+    ai_cb.assert_awaited_once_with("ボブ", "パルセラ助けて")

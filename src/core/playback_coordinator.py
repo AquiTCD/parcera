@@ -28,7 +28,11 @@ def calculate_wav_duration_seconds(wav_bytes: bytes, default_sec: float = 5.0) -
             frame_rate = wf.getframerate()
             frame_count = wf.getnframes()
             if frame_rate > 0 and frame_count >= 0:
-                return frame_count / float(frame_rate)
+                duration = frame_count / float(frame_rate)
+                # Guard against streaming/unknown WAV headers (e.g. 0x7FFFFFFF frames)
+                if duration > 300.0:
+                    return default_sec
+                return duration
     except Exception:
         pass
     return default_sec

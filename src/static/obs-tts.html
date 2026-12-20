@@ -21,10 +21,21 @@
   var wsUrl = 'ws://127.0.0.1:' + port + '/ws/tts';
 
   var audioCtx = null;
+  var currentSource = null;
   var ws = null;
   var reconnectDelayMs = 1000;
   var RECONNECT_MAX_MS = 15000;
   var replacedByNewerClient = false;
+
+  function stopCurrentSource() {
+    if (currentSource) {
+      try {
+        currentSource.onended = null;
+        currentSource.stop();
+      } catch (_) {}
+      currentSource = null;
+    }
+  }
 
   function ensureAudioCtx() {
     if (audioCtx) return audioCtx;
@@ -83,10 +94,16 @@
         var src = ctx.createBufferSource();
         src.buffer = decoded;
         src.connect(ctx.destination);
+        stopCurrentSource();
+        currentSource = src;
         var safetyMs = Math.max(500, Math.ceil(decoded.duration * 1000) + 1500);
-        var timer = setTimeout(finish, safetyMs);
+        var timer = setTimeout(function () {
+          if (currentSource === src) currentSource = null;
+          finish();
+        }, safetyMs);
         src.onended = function () {
           clearTimeout(timer);
+          if (currentSource === src) currentSource = null;
           finish();
         };
         src.start();
@@ -125,6 +142,7 @@
 
     ws.onclose = function (event) {
       ws = null;
+      stopCurrentSource();
       if (event && event.code === 4000) {
         replacedByNewerClient = true;
         return;

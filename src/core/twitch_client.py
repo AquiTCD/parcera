@@ -280,7 +280,10 @@ class TwitchClient:
 
         # Dispatch to comment TTS BEFORE wake_word check so all non-NG comments are read.
         if self.on_tts_message_callback:
-            await self.on_tts_message_callback(display_name, text, emotes)
+            try:
+                await self.on_tts_message_callback(display_name, text, emotes)
+            except Exception as e:
+                logger.error(f"Twitch TTS callback error: {e}", exc_info=True)
 
         if self.wake_word_pattern:
             if not self.wake_word_pattern.search(text):

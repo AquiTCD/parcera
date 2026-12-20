@@ -380,7 +380,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={!isSpeechCpp || testTtsBusy || !twTts.voice}
+                  disabled={!isSpeechCpp || testTtsBusy || !twTts.voice || twTts.voice === 'none'}
                   onClick={handleTestTts}
                 >
                   テスト読み上げ

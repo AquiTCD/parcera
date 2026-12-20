@@ -183,4 +183,37 @@ describe('playback_done and twitch_tts_play handling', () => {
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]).metadata).toEqual({ utterance_id: 'u-null', channel: 'ai' });
   });
+
+  it('ignores mid-turn thinking(t2) between chunk1 end and final(t1) so t1 ack is not lost', async () => {
+    const fakeSource = {
+      buffer: null as AudioBuffer | null,
+      onended: null as null | (() => void),
+      connect: vi.fn(),
+      start: vi.fn(),
+    };
+    const fakeCtx = {
+      state: 'running',
+      destination: {},
+      decodeAudioData: vi.fn(async () => ({ duration: 0.1 } as AudioBuffer)),
+      createBufferSource: vi.fn(() => fakeSource),
+    } as unknown as AudioContext;
+    vi.spyOn(audio, 'getContext').mockReturnValue(fakeCtx);
+    vi.spyOn(audio, 'getAnalyser').mockReturnValue({} as AnalyserNode);
+    vi.spyOn(audio, 'connectToAnalyser').mockImplementation(() => {});
+
+    await handleServerMessage({ type: 'chunk', utterance_id: 't1', audio_data: fakeWavBase64 });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Chunk1 finishes before final(t1) arrives -> queue is idle, turnFinalReceived is still false.
+    fakeSource.onended?.();
+    await Promise.resolve();
+    expect(sent).toHaveLength(0);
+
+    // Next turn's thinking arrives during the idle gap -> MUST NOT overwrite t1.
+    await handleServerMessage({ type: 'thinking', utterance_id: 't2', text: 'next' });
+    // Now final(t1) arrives -> ack fires for t1!
+    await handleServerMessage({ type: 'final', utterance_id: 't1', text: 'done' });
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]).metadata).toEqual({ utterance_id: 't1', channel: 'ai' });
+  });
 });
