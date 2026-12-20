@@ -99,6 +99,29 @@ def test_build_tts_engine_manager_returns_none_without_path():
     assert build_tts_engine_manager("speech_cpp", {"api_url": "http://127.0.0.1:18080"}) is None
 
 
+def test_build_tts_engine_manager_skips_missing_add_voice(tmp_path):
+    existing = tmp_path / "ok.voice.gguf"
+    existing.write_bytes(b"ok")
+    missing = tmp_path / "gone.voice.gguf"
+    manager = build_tts_engine_manager(
+        "speech_cpp",
+        {
+            "engine_path": "~/bin/speech",
+            "api_url": "http://127.0.0.1:18080",
+            "args": [
+                "serve",
+                "irodori-tts-v5-pdd4",
+                "--add-voice",
+                f"gone={missing}",
+                "--add-voice",
+                f"ok={existing}",
+            ],
+        },
+    )
+    assert manager is not None
+    assert manager.args == ["serve", "irodori-tts-v5-pdd4", "--add-voice", f"ok={existing}"]
+
+
 async def test_start_detects_early_crash_with_stderr(tmp_path):
     exe = tmp_path / "speech"
     exe.write_text("")

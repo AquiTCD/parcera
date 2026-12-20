@@ -36,6 +36,24 @@ def build_tts_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
     raw_args = provider_cfg.get("args")
     args = [str(a) for a in raw_args] if isinstance(raw_args, list) else None
 
+    if provider == "speech_cpp" and args:
+        filtered: List[str] = []
+        i = 0
+        while i < len(args):
+            if args[i] == "--add-voice" and i + 1 < len(args) and "=" in args[i + 1]:
+                spec = args[i + 1]
+                voice_name, voice_path = spec.split("=", 1)
+                resolved = resolve_engine_path(voice_path)
+                if resolved and os.path.exists(resolved):
+                    filtered.extend(["--add-voice", f"{voice_name}={resolved}"])
+                else:
+                    logger.warning(f"Skipping missing voice file for '{voice_name}': {voice_path}")
+                i += 2
+                continue
+            filtered.append(args[i])
+            i += 1
+        args = filtered
+
     env: Optional[Dict[str, str]] = None
     model_dir = resolve_engine_path(provider_cfg.get("model_dir"))
     if provider == "speech_cpp" and model_dir:
