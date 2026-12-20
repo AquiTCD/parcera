@@ -11,6 +11,7 @@ import { AvatarColumn } from '../settings/visuals/AvatarColumn';
 import { WindowSettingsSection } from '../settings/WindowSettingsSection';
 import { BreatheAnimationSettings } from '../settings/visuals/BreatheAnimationSettings';
 import { KnowledgePresetsCard } from '../settings/KnowledgePresetsCard';
+import { SpeechCppVoiceCard } from '../settings/SpeechCppVoiceCard';
 
 export const CharacterSection: React.FC<SectionProps> = ({
   settings,
@@ -226,21 +227,12 @@ export const CharacterSection: React.FC<SectionProps> = ({
 
           {currentTTSProvider === 'speech_cpp' && (
             <>
-              <FieldRow label="声の特徴 (voice_caption)">
-                <Input
-                  value={settings.tts?.providers?.speech_cpp?.voice_caption ?? ''}
-                  onChange={(e) => updateProvider('tts', 'speech_cpp', 'voice_caption', e.target.value)}
-                  placeholder="誰の声か（例: 落ち着いたクリアな女性の声 / 空欄でおまかせ）"
-                />
-              </FieldRow>
-
-              <FieldRow label="話し方 (instructions)">
-                <Input
-                  value={settings.tts?.providers?.speech_cpp?.instructions ?? ''}
-                  onChange={(e) => updateProvider('tts', 'speech_cpp', 'instructions', e.target.value)}
-                  placeholder="どう喋るか（例: 明るく元気な話し方 / 任意）"
-                />
-              </FieldRow>
+              <SpeechCppVoiceCard
+                settings={settings}
+                defaultSettings={defaultSettings}
+                updateProvider={updateProvider}
+                setStatus={setStatus}
+              />
 
               <FieldRow label="デコーダー (codec_decoder)">
                 <Select

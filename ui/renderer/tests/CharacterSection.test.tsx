@@ -264,7 +264,7 @@ describe('CharacterSection', () => {
       expect(screen.queryByText(/エンジン起動パス/)).not.toBeInTheDocument();
     });
 
-    it('renders speech_cpp fields when speech_cpp is selected', () => {
+    it('renders speech_cpp voice selector and hides voice_caption when a preset is selected', () => {
       const scSettings = {
         ...dummySettings,
         tts: {
@@ -272,8 +272,31 @@ describe('CharacterSection', () => {
           provider: 'speech_cpp',
           providers: {
             speech_cpp: {
-              voice_caption: '落ち着いたクリアな女性',
-              instructions: '明るく話す',
+              voice: 'parcera',
+              voice_caption: '',
+              codec_decoder: 'w768-48k',
+            },
+          },
+        },
+      };
+      render(<CharacterSection {...mockProps} settings={scSettings as any} />);
+      expect(screen.getByText('固定ボイス (.voice.gguf)')).toBeInTheDocument();
+      expect(screen.getByText('新規作成')).toBeInTheDocument();
+      expect(screen.getByText('削除')).toBeInTheDocument();
+      expect(screen.getByText('デコーダー (codec_decoder)')).toBeInTheDocument();
+      expect(screen.queryByText('声の特徴 (voice_caption)')).not.toBeInTheDocument();
+    });
+
+    it('shows voice_caption only when voice is none', () => {
+      const scSettings = {
+        ...dummySettings,
+        tts: {
+          ...dummySettings.tts,
+          provider: 'speech_cpp',
+          providers: {
+            speech_cpp: {
+              voice: 'none',
+              voice_caption: 'ハキハキと明るい若い女性',
               codec_decoder: 'w768-48k',
             },
           },
@@ -281,10 +304,7 @@ describe('CharacterSection', () => {
       };
       render(<CharacterSection {...mockProps} settings={scSettings as any} />);
       expect(screen.getByText('声の特徴 (voice_caption)')).toBeInTheDocument();
-      expect(screen.getByText('話し方 (instructions)')).toBeInTheDocument();
-      expect(screen.getByText('デコーダー (codec_decoder)')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('落ち着いたクリアな女性')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('明るく話す')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('ハキハキと明るい若い女性')).toBeInTheDocument();
     });
   });
 
