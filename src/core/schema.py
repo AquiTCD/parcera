@@ -135,9 +135,9 @@ class GoogleTTSConfig(BaseModel):
 class SpeechCppConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
     api_url: str = Field(default="http://127.0.0.1:18080")
-    engine_path: str = Field(default="~/.local/share/parcera/speech.cpp/build/speech")
+    engine_path: str = Field(default="~/Library/Application Support/Parcera/speech/bin/speech")
     health_path: str = Field(default="/health")
-    model_dir: str = Field(default="~/.local/share/parcera/models")
+    model_dir: str = Field(default="~/Library/Application Support/Parcera/speech/models")
     args: List[str] = Field(
         default_factory=lambda: [
             "serve",

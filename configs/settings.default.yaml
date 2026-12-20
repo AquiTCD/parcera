@@ -147,9 +147,9 @@ tts:
     # speech.cpp (Local Metal/GGML OpenAI-compatible server; Irodori-TTS v5 PDD4)
     speech_cpp:
       api_url: "http://127.0.0.1:18080"
-      engine_path: "~/.local/share/parcera/speech.cpp/build/speech"
+      engine_path: "~/Library/Application Support/Parcera/speech/bin/speech"
       health_path: "/health"
-      model_dir: "~/.local/share/parcera/models"
+      model_dir: "~/Library/Application Support/Parcera/speech/models"
       args:
         - "serve"
         - "irodori-tts-v5-pdd4"

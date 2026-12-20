@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from core.engine import resolve_engine_path
+from core.speech_runtime import default_speech_models_dir
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +35,12 @@ def validate_voice_name(name: str) -> str:
 
 
 def resolve_voices_dir(provider_cfg: dict) -> Path:
-    model_dir = Path(resolve_engine_path(provider_cfg.get("model_dir") or "~/.local/share/parcera/models"))
+    model_dir = Path(resolve_engine_path(provider_cfg.get("model_dir") or str(default_speech_models_dir())))
     return model_dir.parent / "voices"
 
 
 def _resolve_model_dir(provider_cfg: dict) -> Path:
-    return Path(resolve_engine_path(provider_cfg.get("model_dir") or "~/.local/share/parcera/models"))
+    return Path(resolve_engine_path(provider_cfg.get("model_dir") or str(default_speech_models_dir())))
 
 
 def _resolve_model_alias(provider_cfg: dict) -> str:
