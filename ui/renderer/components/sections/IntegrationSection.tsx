@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
 import type { TwitchSettings } from '../../../shared/types';
 import { SectionProps } from './types';
-import { FieldRow, PasswordField } from './shared';
+import { FieldRow, PasswordField, SliderRow } from './shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
@@ -37,6 +37,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   const { isAuthorized, handleStartAuth, handleClearAuth } = useTwitchAuth(setStatus);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [obsTtsConnected, setObsTtsConnected] = useState(false);
+  const [twitchChatConnected, setTwitchChatConnected] = useState(false);
   const [testTtsText, setTestTtsText] = useState('これはコメント読み上げのテストです！');
   const [testTtsBusy, setTestTtsBusy] = useState(false);
 
@@ -70,7 +71,10 @@ export const IntegrationSection: React.FC<SectionProps> = ({
         const res = await fetch(buildServerUrl(port, '/twitch/tts-status'));
         if (!res.ok) return;
         const data = await res.json();
-        if (active) setObsTtsConnected(Boolean(data?.obs_connected));
+        if (active) {
+          setObsTtsConnected(Boolean(data?.obs_connected));
+          setTwitchChatConnected(Boolean(data?.chat_connected));
+        }
       } catch {
         // Server may be offline in tests/dev
       }
@@ -129,7 +133,11 @@ export const IntegrationSection: React.FC<SectionProps> = ({
       const res = await fetch(buildServerUrl(port, '/twitch/test-tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: testTtsText, user_name: 'テストユーザー' }),
+        body: JSON.stringify({
+          text: testTtsText,
+          user_name: 'テストユーザー',
+          settings_override: twTts,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -289,6 +297,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">コメント読み上げ</h4>
+                  {twitchChatConnected && <Badge variant="success">チャット接続済み</Badge>}
                   {obsTtsConnected && <Badge variant="success">OBS 読み上げ接続済み</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -329,7 +338,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 }}
               />
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4">
                 <FieldRow label="出力先モード">
                   <Select
                     value={twTts.output_mode || 'auto'}
@@ -346,18 +355,16 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                     </SelectContent>
                   </Select>
                 </FieldRow>
-                <FieldRow label="話速（未指定は標準）">
-                  <Input
-                    type="number"
-                    step="0.05"
-                    min="0.5"
-                    max="2.0"
-                    disabled={!isSpeechCpp}
-                    value={twTts.speed ?? ''}
-                    onChange={(e) => setTwTts('speed', e.target.value === '' ? null : Number(e.target.value))}
-                    placeholder="1.0"
+                <div className={!isSpeechCpp ? 'pointer-events-none' : ''}>
+                  <SliderRow
+                    label="話速"
+                    value={twTts.speed ?? 1.0}
+                    min={0.5}
+                    max={2}
+                    step={0.05}
+                    onChange={(val) => setTwTts('speed', val)}
                   />
-                </FieldRow>
+                </div>
               </div>
 
               <div className="flex items-center gap-2">

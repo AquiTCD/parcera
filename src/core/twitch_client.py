@@ -268,15 +268,18 @@ class TwitchClient:
 
     async def _on_chat_message(self, msg: ChatMessage):
         if msg.user.name.lower() in self.ignored_users:
+            logger.debug(f"Twitch Chat ignored user: {msg.user.name}")
             return
 
         for pattern in self.ng_words_patterns:
             if pattern.search(msg.text):
+                logger.debug(f"Twitch Chat filtered by NG word ({pattern.pattern}): {msg.user.name}")
                 return
 
         text = msg.text
         display_name = getattr(msg.user, "display_name", None) or msg.user.name
         emotes = getattr(msg, "emotes", None)
+        logger.info(f"Twitch Chat received: <{display_name}> {text}")
 
         # Dispatch to comment TTS BEFORE wake_word check so all non-NG comments are read.
         if self.on_tts_message_callback:

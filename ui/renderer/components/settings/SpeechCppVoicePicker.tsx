@@ -139,6 +139,9 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const voicesLoadedRef = useRef(false);
 
   const composedTag = selectedTags.length > 0 ? `[${selectedTags.join(', ')}]` : '';
   const previewStatus = getPreviewTextStatus(previewText.trim().length);
@@ -150,18 +153,41 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
   };
 
   const fetchVoices = useCallback(async () => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     try {
       const res = await fetch(buildServerUrl(port, '/tts/voices'));
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (!voicesLoadedRef.current && mountedRef.current) {
+          retryTimerRef.current = setTimeout(() => void fetchVoices(), 2000);
+        }
+        return;
+      }
       const data = await res.json();
+      if (!mountedRef.current) return;
+      voicesLoadedRef.current = true;
       setVoices(Array.isArray(data?.voices) ? data.voices : []);
     } catch {
-      // Server may be offline in tests/dev startup.
+      // Server may still be starting up — retry until initial load succeeds.
+      if (!voicesLoadedRef.current && mountedRef.current) {
+        retryTimerRef.current = setTimeout(() => void fetchVoices(), 2000);
+      }
     }
   }, [port]);
 
   useEffect(() => {
-    fetchVoices();
+    mountedRef.current = true;
+    voicesLoadedRef.current = false;
+    void fetchVoices();
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [fetchVoices]);
 
   const stopPreviewAudio = () => {

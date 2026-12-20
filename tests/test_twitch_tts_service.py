@@ -54,6 +54,7 @@ def _make_server(
     server.is_busy.return_value = False
     server.playback_coordinator = PlaybackCoordinator(safety_margin_sec=0.3)
     server._tts_ws = obs_ws
+    server.twitch_client = None
     server.get_primary_ai_client.return_value = primary_ai
     return server
 
@@ -213,15 +214,40 @@ def test_twitch_router_tts_status_and_test_tts():
     assert st.status_code == 200
     assert st.json() == {
         "obs_connected": False,
+        "chat_connected": False,
         "queue_size": 0,
         "is_playing": False,
         "tts_provider": "speech_cpp",
     }
 
-    res = client.post("/twitch/test-tts", json={"text": "テスト", "user_name": "アキ"})
+    override = {"read_user_name": False, "speed": 1.25}
+    res = client.post(
+        "/twitch/test-tts",
+        json={"text": "テスト", "user_name": "アキ", "settings_override": override},
+    )
     assert res.status_code == 200
     assert res.json()["queued"] is True
-    server.twitch_tts_service.enqueue_comment.assert_awaited_once_with("アキ", "テスト", force=True)
+    server.twitch_tts_service.enqueue_comment.assert_awaited_once_with(
+        "アキ", "テスト", force=True, settings_override=override
+    )
+
+
+@pytest.mark.asyncio
+async def test_settings_override_applies_to_enqueue_comment():
+    server = _make_server()
+    server.config.settings["twitch"]["tts"]["read_user_name"] = True
+    svc = TwitchTTSService(server)
+
+    with patch.object(svc, "synthesize_comment", AsyncMock(return_value=b"")):
+        res = await svc.enqueue_comment(
+            "アキ",
+            "こんにちは",
+            force=True,
+            settings_override={"read_user_name": False},
+        )
+        assert res["queued"] is True
+        assert res["text"] == "こんにちは"
+        await asyncio.gather(*list(svc._tasks))
 
 
 @pytest.mark.asyncio

@@ -210,7 +210,7 @@ describe('IntegrationSection', () => {
           return { ok: true, json: async () => ({ voices: [] }) };
         }
         if (url.includes('/twitch/tts-status')) {
-          return { ok: true, json: async () => ({ obs_connected: true }) };
+          return { ok: true, json: async () => ({ obs_connected: true, chat_connected: true }) };
         }
         if (url.includes('/twitch/test-tts')) {
           return { ok: true, json: async () => ({ success: true, queued: true }) };
@@ -235,7 +235,9 @@ describe('IntegrationSection', () => {
       );
 
       await waitFor(() => {
+        expect(screen.getByText('チャット接続済み')).toBeInTheDocument();
         expect(screen.getByText('OBS 読み上げ接続済み')).toBeInTheDocument();
+        expect(screen.getByText('話速')).toBeInTheDocument();
       });
 
       const testBtn = screen.getByRole('button', { name: 'テスト読み上げ' });
@@ -245,7 +247,10 @@ describe('IntegrationSection', () => {
       await waitFor(() => {
         expect(fetchMock).toHaveBeenCalledWith(
           'http://127.0.0.1:8676/twitch/test-tts',
-          expect.objectContaining({ method: 'POST' })
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('"settings_override"'),
+          })
         );
       });
 

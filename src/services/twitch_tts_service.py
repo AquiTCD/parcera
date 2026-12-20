@@ -95,31 +95,41 @@ class TwitchTTSService:
         emotes: Any = None,
         *,
         force: bool = False,
+        settings_override: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Validate, format, reserve a FIFO ticket, and dispatch background synth+playback."""
         settings = self.server.config.settings
         tts_root = settings.get("tts", {})
         provider = tts_root.get("provider", "aivisspeech")
         if provider != "speech_cpp":
+            logger.info("TwitchTTS skipped (provider_not_speech_cpp: %s): <%s> %s", provider, user_name, text)
             return {"queued": False, "reason": "provider_not_speech_cpp"}
 
         twitch_tts_cfg = dict(settings.get("twitch", {}).get("tts", {}))
+        if settings_override:
+            twitch_tts_cfg.update(settings_override)
+
         if not force and not twitch_tts_cfg.get("enabled", False):
+            logger.info("TwitchTTS skipped (disabled): <%s> %s", user_name, text)
             return {"queued": False, "reason": "disabled"}
 
         voice = str(twitch_tts_cfg.get("voice") or "").strip()
         if not voice or voice == "none":
+            logger.info("TwitchTTS skipped (voice_not_configured): <%s> %s", user_name, text)
             return {"queued": False, "reason": "voice_not_configured"}
 
         if self.server.is_busy(source="training"):
+            logger.info("TwitchTTS skipped (training_busy): <%s> %s", user_name, text)
             return {"queued": False, "reason": "training_busy"}
 
         formatted = format_twitch_comment(user_name, text, twitch_tts_cfg, emotes=emotes)
         if not formatted:
+            logger.info("TwitchTTS skipped (filtered_empty): <%s> %s", user_name, text)
             return {"queued": False, "reason": "filtered_empty"}
 
         coord: Optional[PlaybackCoordinator] = getattr(self.server, "playback_coordinator", None)
         if getattr(coord, "_is_playback_coordinator", False) is not True:
+            logger.info("TwitchTTS skipped (coordinator_unavailable): <%s> %s", user_name, text)
             return {"queued": False, "reason": "coordinator_unavailable"}
 
         max_q = int(twitch_tts_cfg.get("max_queue_size", 20))
@@ -159,7 +169,7 @@ class TwitchTTSService:
             output_mode = str(twitch_tts_cfg.get("output_mode", "auto"))
             target = self._select_target(output_mode)
             if target is None:
-                logger.debug(
+                logger.info(
                     "TwitchTTS: No connected client for output_mode=%s; skipping %s",
                     output_mode,
                     ticket.utterance_id,

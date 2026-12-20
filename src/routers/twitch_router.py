@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import Optional
+from typing import Any, Dict, Optional
 import asyncio
 import logging
 
@@ -14,6 +14,7 @@ class TwitchInitRequest(BaseModel):
 class TwitchTestTTSRequest(BaseModel):
     text: str = "これはTwitchコメント読み上げのテストです。"
     user_name: str = "テストユーザー"
+    settings_override: Optional[Dict[str, Any]] = None
 
 def create_twitch_router(get_server):
     router = APIRouter(prefix="/twitch", tags=["twitch"])
@@ -120,7 +121,12 @@ def create_twitch_router(get_server):
         tts_service = getattr(server, "twitch_tts_service", None)
         if tts_service is None:
             raise HTTPException(status_code=500, detail="Twitch TTS service not initialized.")
-        result = await tts_service.enqueue_comment(req.user_name, req.text, force=True)
+        result = await tts_service.enqueue_comment(
+            req.user_name,
+            req.text,
+            force=True,
+            settings_override=req.settings_override,
+        )
         if not result.get("queued"):
             raise HTTPException(status_code=400, detail=result.get("reason", "Failed to enqueue test TTS."))
         return {"success": True, **result}
@@ -130,8 +136,11 @@ def create_twitch_router(get_server):
         server = get_server()
         coord = getattr(server, "playback_coordinator", None)
         tts_provider = server.config.settings.get("tts", {}).get("provider", "aivisspeech")
+        twitch_client = getattr(server, "twitch_client", None)
+        chat_connected = getattr(twitch_client, "is_chat_started", False) is True
         return {
             "obs_connected": getattr(server, "_tts_ws", None) is not None,
+            "chat_connected": chat_connected,
             "queue_size": getattr(coord, "queue_size", 0) if coord is not None else 0,
             "is_playing": getattr(coord, "is_playing", False) if coord is not None else False,
             "tts_provider": tts_provider,
