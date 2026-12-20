@@ -283,7 +283,7 @@ describe('CharacterSection', () => {
       expect(screen.getByText('固定ボイス (.voice.gguf)')).toBeInTheDocument();
       expect(screen.getByText('新規作成')).toBeInTheDocument();
       expect(screen.getByText('削除')).toBeInTheDocument();
-      expect(screen.getByText('デコーダー (codec_decoder)')).toBeInTheDocument();
+      expect(screen.queryByText('デコーダー (codec_decoder)')).not.toBeInTheDocument();
       expect(screen.queryByText('声の特徴 (voice_caption)')).not.toBeInTheDocument();
     });
 

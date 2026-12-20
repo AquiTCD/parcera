@@ -234,22 +234,6 @@ export const CharacterSection: React.FC<SectionProps> = ({
                 setStatus={setStatus}
               />
 
-              <FieldRow label="デコーダー (codec_decoder)">
-                <Select
-                  value={settings.tts?.providers?.speech_cpp?.codec_decoder || defaultSettings?.tts?.providers?.speech_cpp?.codec_decoder || 'w768-48k'}
-                  onValueChange={(val) => updateProvider('tts', 'speech_cpp', 'codec_decoder', val)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="w768-48k">w768-48k（バランス推奨）</SelectItem>
-                    <SelectItem value="w384-48k">w384-48k（最速）</SelectItem>
-                    <SelectItem value="original">original（高品質基準）</SelectItem>
-                  </SelectContent>
-                </Select>
-              </FieldRow>
-
               <SliderRow
                 label="話速"
                 value={speedScale}
