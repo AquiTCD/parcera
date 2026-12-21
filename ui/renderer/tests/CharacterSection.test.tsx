@@ -317,6 +317,61 @@ describe('CharacterSection', () => {
       expect(screen.getByPlaceholderText('高い声で明るい10代の女性')).toHaveValue('');
       expect(screen.getByText(/ちょうど良い/)).toBeInTheDocument();
     });
+
+    it('calls POST /tts/test-ai-speech with custom text when AI発話テスト clicked', async () => {
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url.includes('/tts/voices/test')) {
+          return { ok: true, json: async () => ({ audio_base64: 'AAA=' }) };
+        }
+        if (url.includes('/tts/voices')) {
+          return { ok: true, json: async () => ({ voices: [{ name: 'parcera', path: '/v/p.voice.gguf', size_bytes: 2048 }] }) };
+        }
+        if (url.includes('/tts/test-ai-speech')) {
+          return { ok: true, json: async () => ({ success: true, utterance_id: 'u1' }) };
+        }
+        return { ok: true, json: async () => ({ ready: true, models: [] }) };
+      });
+      global.fetch = fetchMock as any;
+
+      const scSettings = {
+        ...dummySettings,
+        tts: {
+          ...dummySettings.tts,
+          provider: 'speech_cpp',
+          settings: { speedScale: 1.15 },
+          providers: { speech_cpp: { voice: 'parcera' } },
+        },
+      };
+      render(<CharacterSection {...mockProps} settings={scSettings as any} />);
+
+      // Voice preview button appears when preset exists
+      const previewBtn = await screen.findByRole('button', { name: '試聴' });
+      fireEvent.click(previewBtn);
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          'http://127.0.0.1:8676/tts/voices/test',
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('"voice":"parcera"'),
+          }),
+        );
+      });
+
+      // Custom AI speech test input + button
+      const input = screen.getByPlaceholderText('テスト発話テキスト');
+      fireEvent.change(input, { target: { value: 'カスタム発話テスト' } });
+      fireEvent.click(screen.getByRole('button', { name: 'AI 発話テスト' }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          'http://127.0.0.1:8676/tts/test-ai-speech',
+          expect.objectContaining({
+            method: 'POST',
+            body: expect.stringContaining('"text":"カスタム発話テスト"'),
+          }),
+        );
+      });
+    });
   });
 
   describe('見た目', () => {

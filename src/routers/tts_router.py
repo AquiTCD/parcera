@@ -3,8 +3,12 @@ Parcera: TTS API Router
 
 Handles /tts/speakers endpoint for discovering available TTS speakers.
 """
+import asyncio
+import base64
 import logging
 import os
+from typing import Optional
+import uuid
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -32,13 +36,56 @@ class VoiceCommitRequest(BaseModel):
     candidate_id: str
     name: str
 
+
+class VoiceTestRequest(BaseModel):
+    voice: str
+    text: str = "こんにちは！これはボイスの試聴テストです。"
+    speed: Optional[float] = None
+
+
+class TestAISpeechRequest(BaseModel):
+    text: str = "こんにちは！パルセラだよ。テスト発話です！"
+    voice: Optional[str] = None
+    speed: Optional[float] = None
+
+
+async def _synthesize_speech_cpp_wav(
+    provider_cfg: dict,
+    text: str,
+    voice: str,
+    speed: Optional[float] = None,
+) -> bytes:
+    """Synthesize WAV via a fresh client so server.tts (continue_speech) is untouched."""
+    api_url = str(provider_cfg.get("api_url", "http://127.0.0.1:18080")).rstrip("/")
+    model = str(provider_cfg.get("model", "Irodori-TTS-v5-Small-PDD-4step"))
+    codec_decoder = provider_cfg.get("codec_decoder")
+    api_key = str(provider_cfg.get("api_key") or "")
+
+    payload: dict = {
+        "model": model,
+        "input": text,
+        "voice": voice,
+        "response_format": "wav",
+    }
+    if speed is not None:
+        payload["speed"] = float(speed)
+    if codec_decoder:
+        payload["codec_decoder"] = codec_decoder
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        res = await client.post(f"{api_url}/v1/audio/speech", json=payload, headers=headers)
+        res.raise_for_status()
+        return res.content
+
 logger = logging.getLogger(__name__)
-
-router = APIRouter(prefix="/tts", tags=["TTS"])
-
 
 def create_tts_router(get_server):
     """Create the TTS router with a server accessor to avoid circular imports."""
+    router = APIRouter(prefix="/tts", tags=["TTS"])
 
     @router.get("/speakers")
     async def get_tts_speakers(provider: str = "aivisspeech"):
@@ -179,5 +226,113 @@ def create_tts_router(get_server):
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Voice '{safe_name}' not found.")
         return {"status": "ok", "name": safe_name}
+
+    _bg_tasks: set[asyncio.Task] = set()
+
+    @router.post("/voices/test")
+    async def test_tts_voice(req: VoiceTestRequest):
+        """Synthesize a short preview WAV for a selected speech.cpp .voice.gguf preset."""
+        voice = (req.voice or "").strip()
+        if not voice or voice == "none":
+            raise HTTPException(status_code=400, detail="voice is required.")
+        text = (req.text or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required.")
+
+        server = get_server()
+        provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        try:
+            wav_bytes = await _synthesize_speech_cpp_wav(provider_cfg, text, voice, req.speed)
+        except Exception as e:
+            logger.error(f"Failed to test voice '{voice}': {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+        if not wav_bytes:
+            raise HTTPException(status_code=500, detail="TTS returned empty audio.")
+        return {"audio_base64": base64.b64encode(wav_bytes).decode("ascii")}
+
+    @router.post("/test-ai-speech")
+    async def test_ai_speech(req: TestAISpeechRequest):
+        """Play a free-text test utterance through the real AI WebSocket & FIFO coordinator."""
+        text = (req.text or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required.")
+
+        server = get_server()
+        settings = server.config.settings
+        tts_root = settings.get("tts", {})
+        provider = tts_root.get("provider", "aivisspeech")
+        provider_cfg = tts_root.get("providers", {}).get(provider, {})
+
+        try:
+            if provider == "speech_cpp":
+                voice = str(req.voice or provider_cfg.get("voice") or "").strip()
+                if not voice or voice == "none":
+                    raise HTTPException(status_code=400, detail="No speech.cpp voice configured.")
+                speed = (
+                    req.speed
+                    if req.speed is not None
+                    else tts_root.get("settings", {}).get("speedScale")
+                )
+                wav_bytes = await _synthesize_speech_cpp_wav(provider_cfg, text, voice, speed)
+            else:
+                synth_fn = getattr(server.tts, "synthesize", None)
+                if synth_fn is not None:
+                    wav_bytes = await synth_fn(text)
+                else:
+                    fallback_fn = getattr(server.tts, "voice_text_to_wav", None)
+                    if fallback_fn is None:
+                        raise HTTPException(status_code=500, detail="Active TTS engine does not support synthesis.")
+                    if asyncio.iscoroutinefunction(fallback_fn):
+                        wav_bytes = await fallback_fn(text)
+                    else:
+                        wav_bytes = await asyncio.to_thread(fallback_fn, text)
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Failed to synthesize test AI speech: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+        if not wav_bytes:
+            raise HTTPException(status_code=500, detail="TTS returned empty audio.")
+
+        coord = getattr(server, "playback_coordinator", None)
+        use_coord = getattr(coord, "_is_playback_coordinator", False) is True
+        ticket = coord.reserve("ai") if use_coord else None
+        utterance_id = ticket.utterance_id if ticket is not None else uuid.uuid4().hex
+        b64 = base64.b64encode(wav_bytes).decode("ascii")
+
+        async def _dispatch() -> None:
+            try:
+                if use_coord and ticket is not None:
+                    if not await coord.wait_turn(ticket):
+                        return
+                    coord.add_audio_duration(ticket, wav_bytes)
+                    get_clients = getattr(server, "get_ai_playback_clients", None)
+                    ack_ids = [sid for sid, _ in get_clients()] if callable(get_clients) else []
+                    if ack_ids:
+                        coord.begin_playback(ticket, ack_ids)
+                else:
+                    ack_ids = []
+
+                await server._broadcast_json({"type": "start", "utterance_id": utterance_id})
+                await server._broadcast_json(
+                    {"type": "chunk", "utterance_id": utterance_id, "audio_data": b64, "text": text}
+                )
+                await server._broadcast_json(
+                    {"type": "final", "utterance_id": utterance_id, "text": text}
+                )
+
+                if use_coord and ticket is not None and ack_ids:
+                    await coord.wait_playback_done(ticket)
+            except Exception as e:
+                logger.error(f"Failed to broadcast test AI speech {utterance_id}: {e}")
+            finally:
+                if use_coord and ticket is not None:
+                    coord.finish_ticket(ticket)
+
+        task = asyncio.create_task(_dispatch())
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
+        return {"success": True, "utterance_id": utterance_id, "text": text}
 
     return router

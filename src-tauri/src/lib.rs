@@ -158,11 +158,15 @@ pub fn run() {
                 SidecarManager::new(log_manager, config_path, port, paths, python_child)
                     .start(app_handle)
                     .await;
-                if let Some(tokens) = twitch_tokens_startup.load() {
+            });
+
+            // Sync saved Twitch tokens concurrently (SidecarManager::start blocks for sidecar lifetime)
+            if let Some(tokens) = twitch_tokens_startup.load() {
+                tauri::async_runtime::spawn(async move {
                     log::info!("[Twitch] Found saved tokens; syncing with Python backend...");
                     twitch::oauth::sync_tokens_with_python(port, &tokens).await;
-                }
-            });
+                });
+            }
 
             Ok(())
         })

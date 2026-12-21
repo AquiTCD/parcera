@@ -102,22 +102,22 @@ pub async fn sync_tokens_with_python(port: u16, tokens: &TwitchTokens) {
         "refresh_token": tokens.refresh_token,
     });
 
-    for attempt in 1..=10u32 {
+    for attempt in 1..=15u32 {
         match reqwest::Client::new().post(&url).json(&body).send().await {
             Ok(res) if res.status().is_success() => {
                 log::info!("[Twitch] Python backend initialized successfully.");
                 return;
             }
             Ok(res) => {
-                log::warn!("[Twitch] /twitch/init responded {}: attempt {attempt}/10", res.status());
+                log::warn!("[Twitch] /twitch/init responded {}: attempt {attempt}/15", res.status());
             }
             Err(e) => {
-                log::warn!("[Twitch] /twitch/init unreachable: {e}: attempt {attempt}/10");
+                log::warn!("[Twitch] /twitch/init unreachable: {e}: attempt {attempt}/15");
             }
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
     }
-    log::error!("[Twitch] Failed to sync tokens with Python backend after 10 attempts.");
+    log::error!("[Twitch] Failed to sync tokens with Python backend after 15 attempts.");
 }
 
 fn build_sync_url(port: u16) -> String {
