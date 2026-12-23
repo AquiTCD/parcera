@@ -3,7 +3,6 @@
 The build succeeds even when the dependency trimming removed something that is
 imported at runtime, so run this with the bundled interpreter (smoke_bundle.sh).
 """
-import importlib.util
 import sys
 import tempfile
 import traceback
@@ -28,20 +27,20 @@ def local_llm_imports():
 
 
 def silero_inference():
-    # silero_vad itself imports torch, which is a stub in the bundle.
-    import numpy as np
-    import onnxruntime
+    import time
 
-    package = Path(importlib.util.find_spec("silero_vad").origin).parent
-    session = onnxruntime.InferenceSession(
-        str(package / "data" / "silero_vad.onnx"), providers=["CPUExecutionProvider"]
-    )
-    probability = session.run(None, {
-        "input": np.zeros((1, 576), dtype=np.float32),
-        "state": np.zeros((2, 1, 128), dtype=np.float32),
-        "sr": np.array(16000, dtype=np.int64),
-    })[0]
-    assert probability.item() < 0.1
+    import numpy as np
+
+    sys.path.insert(0, str(Path.cwd() / "src"))
+    from core import silero_vad
+
+    vad = silero_vad.load()
+    assert vad is not None
+    chunk = np.zeros(silero_vad.CHUNK_SAMPLES, dtype=np.float32)
+    started = time.perf_counter()
+    probabilities = [vad.probability(chunk) for _ in range(100)]
+    assert max(probabilities) < 0.1
+    assert (time.perf_counter() - started) / 100 < 0.005
 
 
 failed = []

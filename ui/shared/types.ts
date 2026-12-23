@@ -228,6 +228,8 @@ export interface VADSettings {
   silence_duration_threshold?: number;
   max_duration?: number;
   start_muted?: boolean;
+  engine?: 'energy' | 'silero';
+  shadow_silero?: boolean;
 }
 
 export interface AppSettings {

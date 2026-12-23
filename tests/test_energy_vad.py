@@ -70,10 +70,17 @@ def test_a_short_noise_does_not_fire(mic):
 
 
 def test_sound_that_never_drops_still_finishes(mic):
+    drive(mic, LOUD, 300)
+
+    assert sent_chunks(mic) == [300]
+
+
+def test_room_noise_just_below_the_threshold_does_not_hold_speech_open(mic):
     drive(mic, LOUD, 10)
     drive(mic, DIP, 1000)
 
-    assert sent_chunks(mic) == [300]
+    (length,) = sent_chunks(mic)
+    assert length <= 10 + 50  # under two seconds after the speech, not the 9.6s cap
 
 
 def test_audio_heard_while_muted_is_not_prepended(mic):
@@ -99,6 +106,34 @@ def test_the_configured_times_are_used(mic, silence_sec, max_sec):
 
     drive(mic, LOUD, round(max_sec / per_chunk))
     assert len(sent_chunks(mic)) == 2
+
+
+@pytest.mark.asyncio
+async def test_settings_saved_while_the_device_opens_are_applied(monkeypatch):
+    import run_server
+
+    saved = {"vad": {"volume_db_threshold": -45.0, "max_duration": 5.0, "start_muted": True},
+             "app": {"mic_device_id": "USB Mic"}}
+    server = MagicMock()
+    server.config.settings = {"vad": {}, "app": {}}
+    starts = []
+
+    class SlowMic(MicAnalyzer):
+        def start(self):
+            starts.append(self._mic_device)
+            server.config.settings = saved  # saved while the permission prompt is up
+            return True
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(run_server, "MicAnalyzer", SlowMic)
+    await run_server.start_microphone(server)
+
+    mic = server.mic_analyzer
+    assert (mic._threshold_db, mic.muted, mic._mic_device) == (-45.0, True, "USB Mic")
+    assert mic._max_chunks == round(5.0 / (CHUNK_FRAMES / SAMPLE_RATE))
+    assert starts == [None, "USB Mic"]
 
 
 def test_saved_settings_reach_the_microphone():

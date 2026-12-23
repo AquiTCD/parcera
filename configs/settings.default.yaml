@@ -194,6 +194,8 @@ vad:
   silence_duration_threshold: 0.4 # [Seconds] Shorter is faster, but may segment sentences. (Response tempo gate 1)
   max_duration: 15.0 # [Seconds] Safety cutoff to stop recording in noisy environments.
   start_muted: false # [Boolean] Whether to start with the microphone muted.
+  engine: "energy" # "energy" (volume) or "silero" (speech detection model)
+  shadow_silero: false # [Boolean] With "energy", also log what Silero would have detected.
 
 # ==========================================
 # Application Settings

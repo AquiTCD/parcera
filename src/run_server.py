@@ -347,10 +347,7 @@ class ParceraServer(ParceraAvatarBase):
             new_device = self.config.get("app", {}).get("mic_device_id") or None
             normalized = None if (not new_device or new_device == "default") else new_device
             if normalized != self.mic_analyzer._mic_device:
-                logger.info(f"MicAnalyzer: device changed to {normalized!r}, restarting...")
-                self.mic_analyzer.stop()
-                self.mic_analyzer.set_mic_device(new_device)
-                self.mic_analyzer.start()
+                _reopen_microphone(self.mic_analyzer, new_device)
 
         # Update STT filters
         if hasattr(self.stt, "response_filter") and self.stt.response_filter:
@@ -534,6 +531,14 @@ def _apply_vad_settings(mic: MicAnalyzer, vad_cfg: dict) -> None:
         silence_sec=float(vad_cfg.get("silence_duration_threshold") or 0.4),
         max_sec=float(vad_cfg.get("max_duration") or 15.0),
     )
+    mic.set_engine(vad_cfg.get("engine", "energy"), bool(vad_cfg.get("shadow_silero", False)))
+
+
+def _reopen_microphone(mic: MicAnalyzer, device: Optional[str]) -> bool:
+    logger.info(f"MicAnalyzer: device changed to {device or 'default'!r}, restarting...")
+    mic.stop()
+    mic.set_mic_device(device)
+    return mic.start()
 
 
 async def start_microphone(server: ParceraServer) -> None:
@@ -547,12 +552,17 @@ async def start_microphone(server: ParceraServer) -> None:
     mic.set_busy_gate(functools.partial(mic_is_blocked, server))
     _apply_vad_settings(mic, vad_cfg)
     mic.set_muted(vad_cfg.get("start_muted", False))
-    mic.set_mic_device(settings.get("app", {}).get("mic_device_id"))
+    device = settings.get("app", {}).get("mic_device_id")
+    mic.set_mic_device(device)
     # Opening the device blocks while macOS shows its permission prompt.
     opened = await asyncio.to_thread(mic.start)
-    # Settings may have been reloaded while the device was opening.
-    mic.set_muted(server.config.settings.get("vad", {}).get("start_muted", False))
     server.mic_analyzer = mic
+    # Settings may have been reloaded while the device was opening.
+    current = server.config.settings
+    _apply_vad_settings(mic, current.get("vad", {}))
+    mic.set_muted(current.get("vad", {}).get("start_muted", False))
+    if current.get("app", {}).get("mic_device_id") != device:
+        opened = _reopen_microphone(mic, current.get("app", {}).get("mic_device_id"))
     if opened is False:
         raise RuntimeError("the input device could not be opened")
 

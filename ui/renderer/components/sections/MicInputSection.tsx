@@ -68,6 +68,31 @@ export const MicInputSection: React.FC<SectionProps> = ({
             />
           </div>
 
+          <FieldRow label="発話の検出方法">
+            <Select
+              value={settings.vad?.engine ?? 'energy'}
+              onValueChange={(v) => updateNested('vad', 'engine', v)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="energy">音量で判定（下の閾値を使う）</SelectItem>
+                <SelectItem value="silero">Silero VAD で判定（声かどうかを見る）</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
+
+          {(settings.vad?.engine ?? 'energy') === 'energy' && (
+            <div className="flex items-center justify-between">
+              <Label>Silero の判定も裏でログに記録する（比較用）</Label>
+              <Switch
+                checked={settings.vad?.shadow_silero ?? false}
+                onCheckedChange={(checked) => updateNested('vad', 'shadow_silero', checked)}
+              />
+            </div>
+          )}
+
           <SliderRow
             label="音量閾値 (dB)"
             description="発話と判定する最小音量レベル。0 に近いほど反応が鈍くなります。"
