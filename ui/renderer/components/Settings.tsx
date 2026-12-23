@@ -13,6 +13,8 @@ import { AdvancedSection } from './sections/AdvancedSection';
 import { DeveloperSection } from './sections/DeveloperSection';
 import { Button } from './ui/button';
 import { getDefaultsForTab } from './settings/restoreDefaults';
+import { SpeechSetupCard } from './settings/SpeechSetupCard';
+import { DEFAULT_PORT } from '../lib/comm';
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'character', label: 'キャラクター' },
@@ -152,6 +154,8 @@ export const Settings: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
+      <SpeechSetupCard port={settings.app?.port || DEFAULT_PORT} />
+
       {/* Main content with sidebar */}
       <div className="flex-1 overflow-hidden">
         <SidebarLayout

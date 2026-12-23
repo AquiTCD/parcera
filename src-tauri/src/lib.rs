@@ -168,6 +168,11 @@ pub fn run() {
                     .await;
             });
 
+            tauri::async_runtime::spawn(commands::settings::open_settings_if_setup_needed(
+                app.handle().clone(),
+                port,
+            ));
+
             // Sync saved Twitch tokens concurrently (SidecarManager::start blocks for sidecar lifetime)
             if let Some(tokens) = twitch_tokens_startup.load() {
                 tauri::async_runtime::spawn(async move {

@@ -270,9 +270,8 @@ def create_tts_router(get_server):
 
         try:
             if provider == "speech_cpp":
-                voice = str(req.voice or provider_cfg.get("voice") or "").strip()
-                if not voice or voice == "none":
-                    raise HTTPException(status_code=400, detail="No speech.cpp voice configured.")
+                # "none" is a real value (the model's default voice); replies send it too.
+                voice = str(req.voice or provider_cfg.get("voice") or "none").strip() or "none"
                 speed = (
                     req.speed
                     if req.speed is not None

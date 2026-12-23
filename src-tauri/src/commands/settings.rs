@@ -110,6 +110,35 @@ async fn is_python_twitch_initialized(port: u16) -> bool {
     false
 }
 
+/// Opens the settings window at startup when speech models still need downloading.
+pub async fn open_settings_if_setup_needed(app_handle: tauri::AppHandle, port: u16) {
+    let url = python_url(port, "/speech/setup");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default();
+    // The sidecar takes a while to answer, longer on a first launch.
+    for _ in 0..120 {
+        if let Ok(response) = client.get(&url).send().await {
+            if let Ok(body) = response.json::<Value>().await {
+                // Anything else (such as a 404 from an old server still on the port) is retried.
+                if let Some(needed) = setup_needed(&body) {
+                    if needed {
+                        let _ = crate::commands::preferences::open_preference_window(app_handle).await;
+                    }
+                    return;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    log::warn!("Gave up checking the speech setup: the server did not answer.");
+}
+
+fn setup_needed(body: &Value) -> Option<bool> {
+    body.get("needed").and_then(Value::as_bool)
+}
+
 async fn notify_python_reload(port: u16, settings: &Value) -> bool {
     let url = python_url(port, "/config/reload");
     let client = reqwest::Client::builder()
@@ -130,6 +159,14 @@ async fn notify_python_reload(port: u16, settings: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::settings_store::parse_default_yaml;
+
+    #[test]
+    fn the_settings_window_opens_only_when_setup_is_needed() {
+        use super::setup_needed;
+        assert_eq!(setup_needed(&serde_json::json!({"needed": true})), Some(true));
+        assert_eq!(setup_needed(&serde_json::json!({"needed": false})), Some(false));
+        assert_eq!(setup_needed(&serde_json::json!({"detail": "Not Found"})), None);
+    }
 
     #[test]
     fn default_settings_is_valid_json_object() {

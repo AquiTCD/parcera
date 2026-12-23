@@ -14,6 +14,9 @@ import wave
 logger = logging.getLogger(__name__)
 
 PlaybackKind = Literal["ai", "tts"]
+# Longest a reply may take to generate. A stalled request would otherwise hold its
+# slot forever, blocking all playback and keeping the microphone closed.
+AI_TURN_TIMEOUT_SEC = 90
 
 
 def calculate_wav_duration_seconds(wav_bytes: bytes, default_sec: float = 5.0) -> float:

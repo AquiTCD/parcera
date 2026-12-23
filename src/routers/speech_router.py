@@ -20,6 +20,7 @@ class SpeechStartRequest(BaseModel):
     args: Optional[List[str]] = None
 
 from core.engine import build_stt_engine_manager, build_tts_engine_manager
+from core.speech_setup import speech_setup_status, with_engine_state
 from core.speech_runtime import (
     DEFAULT_SPEECH_CPP_VERSION,
     DEFAULT_STT_MODEL,
@@ -52,6 +53,13 @@ def _resolve_paths(provider_cfg: dict) -> tuple[Path, Path]:
 def create_speech_router(get_server):
     router = APIRouter(prefix="/speech", tags=["SpeechRuntime"])
 
+    @router.get("/setup")
+    async def speech_setup():
+        """What the chosen providers still need; drives the first-run setup card."""
+        server = get_server()
+        status = await asyncio.to_thread(speech_setup_status, server.config.settings)
+        return with_engine_state(status, server, installing=_INSTALL_LOCK.locked())
+
     @router.get("/status")
     async def speech_status(model: str = DEFAULT_TTS_MODEL):
         server = get_server()
@@ -72,6 +80,10 @@ def create_speech_router(get_server):
 
         server = get_server()
         provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
+        # The STT model goes where the STT settings will look for it.
+        stt_cfg = server.config.settings.get("stt", {}).get("providers", {}).get("speech_cpp", {})
+        if spec != DEFAULT_TTS_MODEL and spec == (stt_cfg.get("model_spec") or DEFAULT_STT_MODEL):
+            provider_cfg = stt_cfg
         bin_path, model_dir = _resolve_paths(provider_cfg)
         target_version = version or DEFAULT_SPEECH_CPP_VERSION
 
@@ -157,7 +169,11 @@ def create_speech_router(get_server):
             if manager is None:
                 raise HTTPException(status_code=400, detail="Failed to build TTSEngineManager for speech_cpp.")
             server.tts_engine_manager = manager
-            await manager.start()
+            try:
+                await manager.start()
+            except Exception as e:
+                server.engine_errors["tts"] = str(e)
+                raise HTTPException(status_code=500, detail=str(e))
             server.current_tts_provider = "speech_cpp"
             server.engine_errors.pop("tts", None)
             return {"started": True}
@@ -186,7 +202,11 @@ def create_speech_router(get_server):
         if manager is None:
             raise HTTPException(status_code=400, detail="Failed to build STT engine manager for speech_cpp.")
         server.stt_engine_manager = manager
-        await manager.start()
+        try:
+            await manager.start()
+        except Exception as e:
+            server.engine_errors["stt"] = str(e)
+            raise HTTPException(status_code=500, detail=str(e))
         server.current_stt_provider = "speech_cpp"
         server.engine_errors.pop("stt", None)
         return {"started": True}

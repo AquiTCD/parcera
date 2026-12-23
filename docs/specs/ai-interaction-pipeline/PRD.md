@@ -12,6 +12,9 @@ Define a resource-efficient, "First-Wins" interaction model for the Parcera AI t
   - Transcription in progress.
   - LLM "Thinking" (Prompt processing).
   - TTS Generation and Playback.
+  - An AI reply waiting its turn behind queued comment read-aloud (one answer at a time).
+- **Not Busy**: Comment read-aloud on its own. The streamer keeps talking over it.
+- **Limit**: A reply that takes more than 90 seconds to generate is abandoned.
 
 ### 2.2 Immediate Flagging & Fast Release
 - **Immediate Busy**: Mark as `Busy` at the very entry point of speech submission.

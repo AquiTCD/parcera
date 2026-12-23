@@ -97,6 +97,42 @@ async def test_the_mic_stays_closed_for_a_whole_turn():
     assert run_server.mic_is_blocked(server) is False
 
 
+@pytest.mark.asyncio
+async def test_a_stalled_llm_does_not_keep_the_mic_closed(monkeypatch):
+    import asyncio
+
+    import run_server
+
+    monkeypatch.setattr(run_server, "AI_TURN_TIMEOUT_SEC", 0.05)
+    server = MagicMock()
+    server.mic_analyzer.muted = False
+    server.mic_turn_deadline = 0.0
+    server.playback_coordinator = PlaybackCoordinator()
+    server.stt.recognize = AsyncMock(return_value=MagicMock(text="hello there"))
+    server.controller.on_recognized = AsyncMock(return_value=True)
+    server._broadcast_json = AsyncMock()
+
+    async def never_replies(request):
+        await asyncio.Event().wait()
+        yield
+
+    server.aiavatar_server.sts.invoke = never_replies
+    await asyncio.wait_for(run_server.handle_mic_audio(server, b"audio"), 5)
+
+    assert run_server.mic_is_blocked(server) is False
+    assert server.playback_coordinator.queue_size == 0
+
+
+def test_each_utterance_dropped_while_closed_is_logged(caplog):
+    mic = mic_analyzer()
+    mic.set_busy_gate(lambda: True)
+    for _ in range(3):
+        drive(mic, LOUD, 20)
+        drive(mic, SILENT, 40)
+
+    assert ignored(caplog) == ["ai_busy"] * 3
+
+
 def test_dropped_tts_ticket_is_marked():
     coord = PlaybackCoordinator()
     coord.reserve("tts")  # head, already active

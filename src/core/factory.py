@@ -15,6 +15,9 @@ from core.filters import ResponseWeightFilter
 
 logger = logging.getLogger(__name__)
 
+MISSING_API_KEY = "missing-api-key"
+
+
 class ParceraComponentFactory:
     def __init__(self, config: ParceraConfig):
         self.config = config
@@ -26,8 +29,12 @@ class ParceraComponentFactory:
         if provider == "gemini":
             gemini_cfg = providers.get("gemini", {})
             api_key = gemini_cfg.get("api_key")
-            if not api_key:
+            # The client also reads these, so a key kept in .env must reach it.
+            if not api_key and not (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
                 logger.warning("Gemini API key is missing. Set it in Settings -> LLM.")
+                # The client refuses to be built without one, which stopped a fresh
+                # install from starting at all. Requests fail until a key is set.
+                api_key = MISSING_API_KEY
 
             return FixedGeminiService(
                 gemini_api_key=api_key,
@@ -45,6 +52,7 @@ class ParceraComponentFactory:
             api_key = openai_cfg.get("api_key")
             if not api_key:
                 logger.warning("OpenAI API key is missing. Set it in Settings -> LLM.")
+                api_key = MISSING_API_KEY
 
             # NOTE: ChatGPTService arguments differ from ChatGPT
             return ChatGPTService(

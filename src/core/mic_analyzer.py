@@ -60,7 +60,8 @@ class MicAnalyzer:
         # touches the VAD state.
         self.muted: bool = False
         self._busy_gate: Callable[[], bool] = lambda: False
-        self._blocked_speech: bool = False
+        # Quiet chunks seen while closed; enough of them ends one dropped utterance.
+        self._blocked_quiet: int = SILENCE_CHUNKS_TO_FLUSH
 
         # Callbacks (set before calling start())
         self._stt_callback: Optional[Callable[[bytes], Coroutine[Any, Any, None]]] = None
@@ -79,6 +80,15 @@ class MicAnalyzer:
 
     def set_mic_device(self, device: Optional[str]) -> None:
         self._mic_device = None if (not device or device == 'default') else device
+
+    def _log_blocked(self, speaking: bool) -> None:
+        """Log each utterance dropped by the gate once, not once per chunk."""
+        if not speaking:
+            self._blocked_quiet += 1
+            return
+        if self._blocked_quiet >= SILENCE_CHUNKS_TO_FLUSH:
+            log_ignored(IgnoreReason.AI_BUSY)
+        self._blocked_quiet = 0
 
     def set_busy_gate(self, is_busy: Callable[[], bool]) -> None:
         """While `is_busy` is true, audio is dropped before STT (PRD "First-Wins").
@@ -162,13 +172,10 @@ class MicAnalyzer:
                 log_ignored(IgnoreReason.MUTED)
             self._reset_vad()
         elif self._busy_gate():
-            # Once per stretch of speech, not once per chunk.
-            if speaking and not self._blocked_speech:
-                log_ignored(IgnoreReason.AI_BUSY)
-                self._blocked_speech = True
+            self._log_blocked(speaking)
             self._reset_vad()
         elif self._stt_callback:
-            self._blocked_speech = False
+            self._blocked_quiet = SILENCE_CHUNKS_TO_FLUSH
             if speaking:
                 self._is_speaking = True
                 self._silence_count = 0

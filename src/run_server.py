@@ -45,7 +45,7 @@ from services.training_service import TrainingService
 
 from core.interaction import InteractionController
 from core.mic_analyzer import MicAnalyzer
-from core.playback_coordinator import PlaybackCoordinator
+from core.playback_coordinator import AI_TURN_TIMEOUT_SEC, PlaybackCoordinator
 from core.constants import TWITCH_SESSION_ID, DEFAULT_UVICORN_PORT, DEFAULT_UVICORN_HOST
 from core.logsetup import current_uid, flush_logs, register_env_secrets, setup_logging
 from core.ignore import IgnoreReason, log_ignored
@@ -426,12 +426,13 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
 
             # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
             chunks = []
-            async for r in server.aiavatar_server.sts.invoke(
-                STSRequest(text=text, session_id=session_id)
-            ):
-                chunks.append(r)
-                if r.audio_data:
-                    coord.add_audio_duration(ticket, r.audio_data)
+            async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
+                async for r in server.aiavatar_server.sts.invoke(
+                    STSRequest(text=text, session_id=session_id)
+                ):
+                    chunks.append(r)
+                    if r.audio_data:
+                        coord.add_audio_duration(ticket, r.audio_data)
 
             if not await coord.wait_turn(ticket):
                 return
@@ -454,7 +455,7 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
         finally:
             coord.finish_ticket(ticket)
     except Exception as e:
-        logger.error(f"MicAnalyzer STT error: {e}", exc_info=True)
+        logger.error(f"MicAnalyzer STT error: {e!r}", exc_info=True)
     finally:
         server.mic_turn_deadline = 0.0
 

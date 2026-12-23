@@ -7,6 +7,7 @@ from core.constants import TWITCH_SESSION_ID
 from core.chat_logger import chat_logger
 from core.ignore import IgnoreReason, log_ignored
 from core.logsetup import current_uid
+from core.playback_coordinator import AI_TURN_TIMEOUT_SEC
 
 logger = logging.getLogger(__name__)
 
@@ -188,10 +189,11 @@ class TwitchService:
 
                 chunks_to_send = []
                 if use_coord and ticket is not None:
-                    async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
-                        chunks_to_send.append(r)
-                        if r.audio_data:
-                            coord.add_audio_duration(ticket, r.audio_data)
+                    async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
+                        async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
+                            chunks_to_send.append(r)
+                            if r.audio_data:
+                                coord.add_audio_duration(ticket, r.audio_data)
 
                     if not await coord.wait_turn(ticket):
                         return
@@ -226,7 +228,7 @@ class TwitchService:
                 if use_coord and ticket is not None:
                     coord.finish_ticket(ticket)
         except Exception as e:
-            logger.error(f"Error invoking AI from Twitch: {e}")
+            logger.error(f"Error invoking AI from Twitch: {e!r}")
             self.server.set_busy(TWITCH_SESSION_ID, False)
 
     def _start_stream_poller(self):
