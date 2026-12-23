@@ -54,6 +54,10 @@ class MicAnalyzer:
         self._silence_count: int = 0
         self._speech_chunk_count: int = 0
 
+        # Written by the event loop, read by the audio thread. Only the audio thread
+        # touches the VAD state.
+        self.muted: bool = False
+
         # Callbacks (set before calling start())
         self._stt_callback: Optional[Callable[[bytes], Coroutine[Any, Any, None]]] = None
         self._broadcast_callback: Optional[Callable[[dict], Coroutine[Any, Any, None]]] = None
@@ -71,6 +75,16 @@ class MicAnalyzer:
 
     def set_mic_device(self, device: Optional[str]) -> None:
         self._mic_device = None if (not device or device == 'default') else device
+
+    def set_muted(self, muted: bool) -> None:
+        """While muted, audio is never buffered or sent to STT."""
+        self.muted = bool(muted)
+
+    def _reset_vad(self) -> None:
+        self._vad_buffer = []
+        self._is_speaking = False
+        self._silence_count = 0
+        self._speech_chunk_count = 0
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -129,7 +143,9 @@ class MicAnalyzer:
             )
 
         # --- Energy VAD for STT ---
-        if self._stt_callback:
+        if self.muted:
+            self._reset_vad()
+        elif self._stt_callback:
             if speaking:
                 self._is_speaking = True
                 self._silence_count = 0

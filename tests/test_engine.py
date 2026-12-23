@@ -155,6 +155,48 @@ async def test_stop_kills_on_timeout():
     assert manager.process is None
 
 
+@pytest.mark.parametrize("occupant_is_ours", [True, False])
+async def test_start_replaces_only_our_own_leftover_engine(tmp_path, occupant_is_ours):
+    exe = tmp_path / "speech"
+    exe.write_text("")
+    manager = TTSEngineManager(str(exe), "http://127.0.0.1:18080", args=["serve"], replace_leftover=True)
+    manager.is_running = AsyncMock(return_value=True)
+    command = f"{exe} serve m" if occupant_is_ours else "/Applications/Other.app/speech serve m"
+    # A second, unrelated program listens on the same port at another address.
+    manager._listeners = MagicMock(return_value=[(11, command), (22, "/usr/bin/other-server")])
+    manager._evict_port_occupant = AsyncMock()
+    proc = MagicMock()
+    proc.returncode = None
+
+    with patch("src.core.engine.asyncio.create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
+        await manager.start()
+
+    if occupant_is_ours:
+        manager._evict_port_occupant.assert_awaited_once_with([11])
+    else:
+        manager._evict_port_occupant.assert_not_awaited()
+    assert spawn.await_count == int(occupant_is_ours)
+
+
+async def test_stop_tolerates_an_engine_that_already_exited():
+    manager = TTSEngineManager("/bin/true", "http://127.0.0.1:18080")
+    proc = MagicMock()
+    proc.terminate = MagicMock(side_effect=ProcessLookupError)
+    proc.wait = AsyncMock(return_value=0)
+    manager.process = proc
+
+    await manager.stop()
+
+    assert manager.process is None
+
+
+def test_only_speech_cpp_engines_replace_leftovers():
+    speech = build_tts_engine_manager("speech_cpp", {"engine_path": "~/bin/speech"})
+    aivis = build_tts_engine_manager("aivisspeech", {"engine_path": "~/bin/run"})
+    stt = engine.build_stt_engine_manager("speech_cpp", {"engine_path": "~/bin/speech"})
+    assert (speech.replace_leftover, aivis.replace_leftover, stt.replace_leftover) == (True, False, True)
+
+
 async def test_start_evicts_stale_server_missing_expected_voice(tmp_path):
     exe = tmp_path / "speech"
     exe.write_text("")

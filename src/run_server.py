@@ -1,8 +1,12 @@
 import asyncio
 import base64
+import functools
 import json
 import logging
 import os
+import signal
+import threading
+import time
 import uuid
 from dataclasses import dataclass
 
@@ -53,6 +57,11 @@ class _STSResponseAdapter:
 
 logger = logging.getLogger(__name__)
 
+# Seconds uvicorn waits for open connections before running the shutdown hooks.
+GRACEFUL_SHUTDOWN_SEC = 3
+# Last resort for an orphaned server whose shutdown hangs.
+FORCED_EXIT_SEC = 15
+
 class InternalWebSocket:
     """A virtual WebSocket bridge that satisfies aiavatar's requirements and broadcasts responses to the UI."""
     def __init__(self, server, playback_coordinator=None):
@@ -101,6 +110,9 @@ class ParceraServer(ParceraAvatarBase):
         self._warmup_task: Optional[asyncio.Task] = None
         self._twitch_task: Optional[asyncio.Task] = None
         self.mic_analyzer: Optional[MicAnalyzer] = None
+        self.engine_errors: dict[str, str] = {}
+        # Held while starting, stopping or replacing an engine.
+        self.engine_lock = asyncio.Lock()
 
         # Interaction Controller (Orchestrates the pipeline)
         self.controller = InteractionController(self, self.config)
@@ -314,6 +326,7 @@ class ParceraServer(ParceraAvatarBase):
 
         # mic_device_id: restart MicAnalyzer only if device actually changed
         if self.mic_analyzer:
+            self.mic_analyzer.set_muted(vad_cfg.get("start_muted", False))
             new_device = self.config.get("app", {}).get("mic_device_id") or None
             normalized = None if (not new_device or new_device == "default") else new_device
             if normalized != self.mic_analyzer._mic_device:
@@ -356,13 +369,77 @@ def _get_server():
     return parcera_server
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup
-    logger.info("Server is ready and warming up Gemini...")
+async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
+    """Run one utterance from the microphone through STT, LLM, TTS and playback."""
 
-    settings = parcera_server.config.settings
-    tts_cfg = settings.get("tts", {})
+    def muted() -> bool:
+        return bool(server.mic_analyzer and server.mic_analyzer.muted)
+
+    try:
+        if muted():
+            return
+        result = await server.stt.recognize("parcera-mic-session", audio_data)
+        # Mute may have been pressed while STT was running; drop the text unlogged.
+        if not result.text or muted():
+            return
+
+        text = result.text
+        logger.info(f"MicAnalyzer STT recognized: '{text}'")
+
+        # Use the standard AI session so thinking/response signals reach the UI
+        session_id = "parcera-session"
+        accepted = await server.controller.on_recognized(session_id, text, send_thinking=False)
+        if not accepted:
+            return
+
+        coord = server.playback_coordinator
+        ticket = coord.reserve("ai")
+        utterance_id = ticket.utterance_id
+        try:
+            await server._broadcast_json({
+                "type": "thinking",
+                "session_id": session_id,
+                "text": text,
+                "utterance_id": utterance_id,
+            })
+
+            # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
+            chunks = []
+            async for r in server.aiavatar_server.sts.invoke(
+                STSRequest(text=text, session_id=session_id)
+            ):
+                chunks.append(r)
+                if r.audio_data:
+                    coord.add_audio_duration(ticket, r.audio_data)
+
+            if not await coord.wait_turn(ticket):
+                return
+
+            has_audio = any(bool(r.audio_data) for r in chunks)
+            ack_ids = [sid for sid, _ in server.get_ai_playback_clients()] if has_audio else []
+            if ack_ids:
+                coord.begin_playback(ticket, ack_ids)
+
+            for r in chunks:
+                msg: dict = {"type": r.type, "text": r.text, "utterance_id": utterance_id}
+                if r.audio_data:
+                    msg["audio_data"] = base64.b64encode(r.audio_data).decode()
+                await server._broadcast_json(msg)
+                if r.type == "final":
+                    await server.controller.on_response(_STSResponseAdapter(session_id), r)
+
+            if ack_ids:
+                await coord.wait_playback_done(ticket)
+        finally:
+            coord.finish_ticket(ticket)
+    except Exception as e:
+        logger.error(f"MicAnalyzer STT error: {e}", exc_info=True)
+
+
+async def start_tts_engine(server: ParceraServer) -> None:
+    if server.tts_engine_manager:
+        return  # a settings change got there first
+    tts_cfg = server.config.settings.get("tts", {})
     provider = tts_cfg.get("provider", "aivisspeech")
     provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
 
@@ -373,133 +450,123 @@ async def lifespan(app: FastAPI):
                 "speech.cpp binary or model is not installed yet; skipping auto-start. "
                 "Install it from Settings -> Character -> speech.cpp."
             )
-            manager = None
-        else:
-            manager = build_tts_engine_manager(provider, provider_cfg)
-    else:
-        manager = build_tts_engine_manager(provider, provider_cfg)
+            return
+    manager = build_tts_engine_manager(provider, provider_cfg)
     if manager is not None:
-        parcera_server.tts_engine_manager = manager
-        await parcera_server.tts_engine_manager.start()
-        parcera_server.current_tts_provider = provider
+        server.tts_engine_manager = manager
+        await manager.start()
+        server.current_tts_provider = provider
 
-    stt_cfg = settings.get("stt", {})
-    stt_provider = stt_cfg.get("provider", "moonshine")
-    stt_provider_cfg = stt_cfg.get("providers", {}).get(stt_provider, {})
-    if stt_provider == "speech_cpp":
-        stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
-        stt_status = get_speech_status(stt_provider_cfg, required_models=[stt_model_spec])
-        if not stt_status["ready"]:
-            logger.warning(
-                f"speech.cpp binary or STT model '{stt_model_spec}' is not installed yet; skipping auto-start. "
-                "Install it from Settings -> Advanced -> STT."
-            )
-            stt_manager = None
-        else:
-            stt_manager = build_stt_engine_manager(stt_provider, stt_provider_cfg)
-        if stt_manager is not None:
-            parcera_server.stt_engine_manager = stt_manager
-            await parcera_server.stt_engine_manager.start()
-            parcera_server.current_stt_provider = stt_provider
 
-    logger.info("LIFESPAN: Applying final runtime configuration and syncing Twitch...")
-    parcera_server.apply_runtime_config()
+async def start_stt_engine(server: ParceraServer) -> None:
+    if server.stt_engine_manager:
+        return  # a settings change got there first
+    stt_cfg = server.config.settings.get("stt", {})
+    provider = stt_cfg.get("provider", "moonshine")
+    provider_cfg = stt_cfg.get("providers", {}).get(provider, {})
+    if provider != "speech_cpp":
+        return
 
-    parcera_server._warmup_task = asyncio.create_task(parcera_server.warmup())
-    parcera_server._twitch_task = asyncio.create_task(parcera_server.twitch_service.process_queue())
+    model_spec = provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
+    status = get_speech_status(provider_cfg, required_models=[model_spec])
+    if not status["ready"]:
+        logger.warning(
+            f"speech.cpp binary or STT model '{model_spec}' is not installed yet; skipping auto-start. "
+            "Install it from Settings -> Advanced -> STT."
+        )
+        return
+    manager = build_stt_engine_manager(provider, provider_cfg)
+    if manager is not None:
+        server.stt_engine_manager = manager
+        await manager.start()
+        server.current_stt_provider = provider
 
-    # Start MicAnalyzer for Python-side audio capture (STT + OBS lipsync broadcast)
-    loop = asyncio.get_running_loop()
 
-    async def _handle_stt_audio(audio_data: bytes) -> None:
-        try:
-            result = await parcera_server.stt.recognize("parcera-mic-session", audio_data)
-            if not result.text:
-                return
-
-            text = result.text
-            logger.info(f"MicAnalyzer STT recognized: '{text}'")
-
-            # Use the standard AI session so thinking/response signals reach the UI
-            session_id = "parcera-session"
-            accepted = await parcera_server.controller.on_recognized(session_id, text, send_thinking=False)
-            if not accepted:
-                return
-
-            coord = parcera_server.playback_coordinator
-            ticket = coord.reserve("ai")
-            utterance_id = ticket.utterance_id
-            try:
-                await parcera_server._broadcast_json({
-                    "type": "thinking",
-                    "session_id": session_id,
-                    "text": text,
-                    "utterance_id": utterance_id,
-                })
-
-                # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
-                chunks = []
-                async for r in parcera_server.aiavatar_server.sts.invoke(
-                    STSRequest(text=text, session_id=session_id)
-                ):
-                    chunks.append(r)
-                    if r.audio_data:
-                        coord.add_audio_duration(ticket, r.audio_data)
-
-                if not await coord.wait_turn(ticket):
-                    return
-
-                has_audio = any(bool(r.audio_data) for r in chunks)
-                ack_ids = [sid for sid, _ in parcera_server.get_ai_playback_clients()] if has_audio else []
-                if ack_ids:
-                    coord.begin_playback(ticket, ack_ids)
-
-                for r in chunks:
-                    msg: dict = {"type": r.type, "text": r.text, "utterance_id": utterance_id}
-                    if r.audio_data:
-                        msg["audio_data"] = base64.b64encode(r.audio_data).decode()
-                    await parcera_server._broadcast_json(msg)
-                    if r.type == "final":
-                        await parcera_server.controller.on_response(_STSResponseAdapter(session_id), r)
-
-                if ack_ids:
-                    await coord.wait_playback_done(ticket)
-            finally:
-                coord.finish_ticket(ticket)
-        except Exception as e:
-            logger.error(f"MicAnalyzer STT error: {e}", exc_info=True)
-
-    mic = MicAnalyzer(loop)
-    mic.set_broadcast_callback(parcera_server._broadcast_json)
-    mic.set_stt_callback(_handle_stt_audio)
-
+async def start_microphone(server: ParceraServer) -> None:
+    """Start Python-side audio capture (STT + OBS lipsync broadcast)."""
+    settings = server.config.settings
     vad_cfg = settings.get("vad", {})
+
+    mic = MicAnalyzer(asyncio.get_running_loop())
+    mic.set_broadcast_callback(server._broadcast_json)
+    mic.set_stt_callback(functools.partial(handle_mic_audio, server))
     mic.set_threshold_db(vad_cfg.get("volume_db_threshold", -20.0))
+    mic.set_muted(vad_cfg.get("start_muted", False))
     mic.set_mic_device(settings.get("app", {}).get("mic_device_id"))
-    mic.start()
-    parcera_server.mic_analyzer = mic
+    # Opening the device blocks while macOS shows its permission prompt.
+    await asyncio.to_thread(mic.start)
+    # Settings may have been reloaded while the device was opening.
+    mic.set_muted(server.config.settings.get("vad", {}).get("start_muted", False))
+    server.mic_analyzer = mic
 
-    yield
 
-    # Shutdown
-    if parcera_server.mic_analyzer:
-        parcera_server.mic_analyzer.stop()
-    if hasattr(parcera_server, '_warmup_task'): parcera_server._warmup_task.cancel()
-    if hasattr(parcera_server, '_twitch_task'): parcera_server._twitch_task.cancel()
-    await parcera_server.twitch_tts_service.close()
-    parcera_server.twitch_service._stop_stream_poller()
-    await parcera_server.twitch_overlay_service.close()
-    await parcera_server.cleanup()
-    if parcera_server.tts_engine_manager:
-        await parcera_server.tts_engine_manager.stop()
-    if parcera_server.stt_engine_manager:
-        await parcera_server.stt_engine_manager.stop()
-    old_wrapped_stt = getattr(getattr(parcera_server, "stt", None), "wrapped", None)
+async def start_runtime(server: ParceraServer) -> None:
+    """Start engines and inputs in the background so the API answers even if one fails."""
+    server.engine_errors = {}
+    for name, start in (("tts", start_tts_engine), ("stt", start_stt_engine)):
+        try:
+            async with server.engine_lock:
+                await start(server)
+        except Exception as e:
+            logger.error(f"{name.upper()} engine failed to start: {e}")
+            server.engine_errors[name] = str(e)
+
+    try:
+        server.apply_runtime_config()
+    except Exception as e:
+        logger.error(f"Failed to apply runtime config at startup: {e}", exc_info=True)
+
+    server._warmup_task = asyncio.create_task(server.warmup())
+    server._twitch_task = asyncio.create_task(server.twitch_service.process_queue())
+    await start_microphone(server)
+
+
+async def stop_runtime(server: ParceraServer, startup: asyncio.Task) -> None:
+    startup.cancel()
+    await asyncio.gather(startup, return_exceptions=True)
+
+    if server.mic_analyzer:
+        server.mic_analyzer.stop()
+    for task in (server._warmup_task, server._twitch_task):
+        if task:
+            task.cancel()
+
+    # Engines first: the app may force-kill us if a later step hangs.
+    managers = [m for m in (server.tts_engine_manager, server.stt_engine_manager) if m]
+    await asyncio.gather(*(m.stop() for m in managers), return_exceptions=True)
+
+    await server.twitch_tts_service.close()
+    server.twitch_service._stop_stream_poller()
+    await server.twitch_overlay_service.close()
+    await server.cleanup()
+    old_wrapped_stt = getattr(getattr(server, "stt", None), "wrapped", None)
     if old_wrapped_stt is not None and hasattr(old_wrapped_stt, "close"):
         try:
             await old_wrapped_stt.close()
         except Exception:
             pass
+
+
+def watch_parent(parent_pid: int, shutdown) -> None:
+    """Block until the app that spawned us is gone, then shut down."""
+    while os.getppid() == parent_pid:
+        time.sleep(1)
+    shutdown()
+
+
+def _shutdown_orphaned_server() -> None:
+    logger.warning("The app is gone; shutting down.")
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(FORCED_EXIT_SEC)
+    os._exit(1)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Server is ready and warming up Gemini...")
+    startup = asyncio.create_task(start_runtime(parcera_server))
+    yield
+    await stop_runtime(parcera_server, startup)
 
 
 
@@ -551,7 +618,10 @@ async def health_check():
             tts_ok = res.status_code == 200
     except Exception:
         pass
-    return {"status": "ok", "tts_engine": tts_ok}
+    health = {"status": "ok", "tts_engine": tts_ok}
+    if parcera_server.engine_errors:
+        health["engine_errors"] = parcera_server.engine_errors
+    return health
 
 
 # Register routers
@@ -637,4 +707,10 @@ if __name__ == "__main__":
     config_path = os.environ.get("PARCERA_CONFIG_PATH", "configs/settings.default.yaml")
     settings = load_config_file(config_path)
     port = settings.get("app", {}).get("port", DEFAULT_UVICORN_PORT)
-    uvicorn.run(app, host=DEFAULT_UVICORN_HOST, port=port)
+    parent_pid = os.environ.get("PARCERA_PARENT_PID")
+    if parent_pid:
+        threading.Thread(
+            target=watch_parent, args=(int(parent_pid), _shutdown_orphaned_server), daemon=True
+        ).start()
+    # Without a limit, shutdown can wait forever on open WebSocket connections.
+    uvicorn.run(app, host=DEFAULT_UVICORN_HOST, port=port, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SEC)

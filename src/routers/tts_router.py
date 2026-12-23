@@ -91,6 +91,11 @@ def create_tts_router(get_server):
     async def get_tts_speakers(provider: str = "aivisspeech"):
         """Fetch speakers from an engine, starting it temporarily if needed."""
         server = get_server()
+        # Probing may start an engine, so it must not overlap another engine operation.
+        async with server.engine_lock:
+            return await _fetch_speakers(server, provider)
+
+    async def _fetch_speakers(server, provider: str):
         settings = server.config.settings
         provider_cfg = settings.get("tts", {}).get("providers", {}).get(provider, {})
         api_url = provider_cfg.get("api_url")

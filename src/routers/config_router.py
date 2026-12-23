@@ -58,6 +58,32 @@ def _find_bundled_assets(avatar_type: str) -> Path | None:
     return None
 
 
+async def _switch_stt_engine(server, stt_cfg: dict, new_provider: str) -> None:
+    """Stop the current STT server and start the one the new provider needs."""
+    old_stt_mgr = getattr(server, "stt_engine_manager", None)
+    if new_provider == "speech_cpp":
+        stt_provider_cfg = stt_cfg.get("providers", {}).get("speech_cpp", {})
+        stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
+        stt_status = await asyncio.to_thread(get_speech_status, stt_provider_cfg, [stt_model_spec])
+        if stt_status["ready"]:
+            if old_stt_mgr is not None:
+                await old_stt_mgr.stop()
+            new_mgr = build_stt_engine_manager("speech_cpp", stt_provider_cfg)
+            if new_mgr is not None:
+                server.stt_engine_manager = new_mgr
+                await new_mgr.start()
+        else:
+            logger.warning(
+                f"speech.cpp STT model '{stt_model_spec}' is not installed yet; skipping auto-start."
+            )
+            if old_stt_mgr is not None:
+                await old_stt_mgr.stop()
+                server.stt_engine_manager = None
+    elif old_stt_mgr is not None:
+        await old_stt_mgr.stop()
+        server.stt_engine_manager = None
+
+
 def create_config_router(get_server):
     """Create a fresh config router with a server accessor to avoid circular imports."""
     router = APIRouter(prefix="/config", tags=["Config"])
@@ -211,28 +237,8 @@ def create_config_router(get_server):
                 await server.reload_llm()
 
             if stt_changed:
-                old_stt_mgr = getattr(server, "stt_engine_manager", None)
-                if new_stt_provider == "speech_cpp":
-                    stt_provider_cfg = stt_cfg.get("providers", {}).get("speech_cpp", {})
-                    stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
-                    stt_status = await asyncio.to_thread(get_speech_status, stt_provider_cfg, [stt_model_spec])
-                    if stt_status["ready"]:
-                        if old_stt_mgr is not None:
-                            await old_stt_mgr.stop()
-                        new_mgr = build_stt_engine_manager("speech_cpp", stt_provider_cfg)
-                        if new_mgr is not None:
-                            server.stt_engine_manager = new_mgr
-                            await new_mgr.start()
-                    else:
-                        logger.warning(
-                            f"speech.cpp STT model '{stt_model_spec}' is not installed yet; skipping auto-start."
-                        )
-                        if old_stt_mgr is not None:
-                            await old_stt_mgr.stop()
-                            server.stt_engine_manager = None
-                elif old_stt_mgr is not None:
-                    await old_stt_mgr.stop()
-                    server.stt_engine_manager = None
+                async with server.engine_lock:
+                    await _switch_stt_engine(server, stt_cfg, new_stt_provider)
                 server.reload_stt()
 
             restart_required = tts_changed

@@ -197,9 +197,12 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(move |_, event| {
             if let tauri::RunEvent::Exit = event {
-                // Kill the Python sidecar so it doesn't linger across app launches.
+                // Stop the Python sidecar, letting it stop its engines first.
+                sidecar::begin_shutdown();
                 if let Some(child) = python_child_exit.lock().unwrap().take() {
-                    let _ = child.kill();
+                    if !sidecar::terminate_gracefully(child.pid(), sidecar::SHUTDOWN_TIMEOUT) {
+                        let _ = child.kill();
+                    }
                 }
             }
         });

@@ -140,7 +140,7 @@ def create_speech_router(get_server):
     @router.post("/start")
     async def speech_start(req: Optional[SpeechStartRequest] = Body(default=None)):
         """Start (or restart) the managed speech.cpp TTS server if configured as active TTS."""
-        async with _SPEECH_START_LOCK:
+        async with _SPEECH_START_LOCK, get_server().engine_lock:
             server = get_server()
             tts_cfg = server.config.settings.get("tts", {})
             provider_cfg = dict(tts_cfg.get("providers", {}).get("speech_cpp", {}))
@@ -159,11 +159,16 @@ def create_speech_router(get_server):
             server.tts_engine_manager = manager
             await manager.start()
             server.current_tts_provider = "speech_cpp"
+            server.engine_errors.pop("tts", None)
             return {"started": True}
 
     @router.post("/stt/start")
     async def speech_stt_start(req: Optional[SpeechStartRequest] = Body(default=None)):
         """Start (or restart) the dedicated speech.cpp STT server if configured as active STT."""
+        async with get_server().engine_lock:
+            return await _start_stt(req)
+
+    async def _start_stt(req: Optional[SpeechStartRequest]):
         server = get_server()
         stt_cfg = server.config.settings.get("stt", {})
         provider_cfg = dict(stt_cfg.get("providers", {}).get("speech_cpp", {}))
@@ -183,10 +188,15 @@ def create_speech_router(get_server):
         server.stt_engine_manager = manager
         await manager.start()
         server.current_stt_provider = "speech_cpp"
+        server.engine_errors.pop("stt", None)
         return {"started": True}
 
     @router.delete("/models/{model_spec}")
     async def speech_delete_model(model_spec: str):
+        async with get_server().engine_lock:
+            return await _delete_model(model_spec)
+
+    async def _delete_model(model_spec: str):
         server = get_server()
         provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
         bin_path, model_dir = _resolve_paths(provider_cfg)

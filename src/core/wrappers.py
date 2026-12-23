@@ -362,7 +362,7 @@ class ParceraSTTWrapper(_LazyCooldownMixin):
 
             # Filtering happens AFTER the callback so the text can be logged
             if is_filtered:
-                logger.debug(f"STT Wrapper: Ignored by filter (Silence Mode): {result_text}")
+                logger.debug(f"STT Wrapper: Ignored by filter (Silence Mode): {len(result_text)} chars")
                 if self.set_busy_handler:
                     self.set_busy_handler(session_id, False)
                 from aiavatar.sts.stt.base import SpeechRecognitionResult

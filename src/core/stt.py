@@ -67,7 +67,8 @@ class LocalSpeechRecognizer(SpeechRecognizer, abc.ABC):
             return SpeechRecognitionResult(text="")
 
         if text:
-            logger.info(f"STT ({self.__class__.__name__}): Recognized (Raw): {text}")
+            # No transcript here: the caller logs it once it knows the mic was not muted.
+            logger.info(f"STT ({self.__class__.__name__}): Recognized {len(text)} chars")
             return SpeechRecognitionResult(text=text)
         else:
             return SpeechRecognitionResult(text="")
@@ -226,7 +227,7 @@ class SpeechCppRecognizer(SpeechRecognizer):
     async def recognize(self, session_id: str, data: bytes) -> SpeechRecognitionResult:
         text = await self.transcribe(data, session_id)
         if text:
-            logger.info(f"STT (SpeechCppRecognizer): Recognized: {text}")
+            logger.info(f"STT (SpeechCppRecognizer): Recognized {len(text)} chars")
         return SpeechRecognitionResult(text=text)
 
     async def transcribe(self, data: bytes, session_id: Optional[str] = None) -> str:
