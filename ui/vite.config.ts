@@ -9,7 +9,7 @@ import tailwindcss from '@tailwindcss/vite';
 const syncObsHtml = {
   name: 'sync-obs-html',
   buildStart() {
-    for (const file of ['obs.html', 'obs-tts.html']) {
+    for (const file of ['obs.html', 'obs-events.html', 'obs-comments.html']) {
       copyFileSync(
         path.join(__dirname, `../src/static/${file}`),
         path.join(__dirname, `public/${file}`),

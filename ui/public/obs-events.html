@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>Parcera Twitch Event Cards</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  /* The card fills the source. Its size and place on stream are set in OBS. */
+  #stage {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+  .card { position: relative; width: 100%; height: 100%; }
+  .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  /* Drawn over the image, centred across. Its height and look come with each card. */
+  .card .message {
+    position: absolute;
+    left: 0;
+    right: 0;
+    padding: 0 2vmin;
+    text-align: center;
+    /* Scales with the source, so a small corner source stays readable. */
+    font: 700 6vmin/1.4 system-ui, sans-serif;
+    color: #fff;
+    text-shadow: 0 0 4px #000, 0 0 4px #000, 2px 2px 4px #000;
+    overflow-wrap: anywhere;
+  }
+  .fade-in { animation: fade-enter 0.4s ease both; }
+  .fade-out { animation: fade-leave 0.4s ease both; }
+  @keyframes fade-enter { from { opacity: 0; } to { opacity: 1; transform: none; } }
+  @keyframes fade-leave { from { opacity: 1; transform: none; } to { opacity: 0; } }
+  .pop-in { animation: pop-enter 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+  .pop-out { animation: pop-leave 0.4s ease-in both; }
+  @keyframes pop-enter { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+  @keyframes pop-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.4); } }
+  .slide_up-in { animation: slide_up-enter 0.4s ease-out both; }
+  .slide_up-out { animation: slide_up-leave 0.4s ease-in both; }
+  @keyframes slide_up-enter { from { opacity: 0; transform: translateY(30vh); } to { opacity: 1; transform: none; } }
+  @keyframes slide_up-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(30vh); } }
+  .slide_down-in { animation: slide_down-enter 0.4s ease-out both; }
+  .slide_down-out { animation: slide_down-leave 0.4s ease-in both; }
+  @keyframes slide_down-enter { from { opacity: 0; transform: translateY(-30vh); } to { opacity: 1; transform: none; } }
+  @keyframes slide_down-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-30vh); } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var rawPort = params.get('port');
+  var port = rawPort && /^\d+$/.test(rawPort) ? rawPort : '8676';
+  var wsUrl = 'ws://127.0.0.1:' + port + '/ws/events';
+
+  var audioCtx = null;
+  var reconnectDelayMs = 1000;
+  var RECONNECT_MAX_MS = 15000;
+
+  function ensureAudioCtx() {
+    if (audioCtx) return audioCtx;
+    try {
+      audioCtx = new AudioContext({ sampleRate: 48000 });
+    } catch (_) {
+      audioCtx = new AudioContext();
+    }
+    return audioCtx;
+  }
+
+  // ---- Event cards. ----
+  var MAX_PENDING_CARDS = 20;
+  var TRANSITION_MS = 400;
+  var TRANSITIONS = ['fade', 'pop', 'slide_up', 'slide_down'];
+  // [frequency Hz, start s, length s, waveform]
+  var PRESETS = {
+    chime: [[880, 0, 0.5, 'sine'], [1320, 0.12, 0.6, 'sine']],
+    bell: [[660, 0, 1.2, 'sine'], [1320, 0, 0.8, 'sine'], [1980, 0, 0.4, 'sine']],
+    pop: [[420, 0, 0.08, 'triangle'], [840, 0.05, 0.12, 'triangle']],
+    sparkle: [[1568, 0, 0.2, 'sine'], [1976, 0.08, 0.2, 'sine'], [2349, 0.16, 0.2, 'sine'], [3136, 0.24, 0.35, 'sine']],
+    fanfare: [[523, 0, 0.16, 'square'], [659, 0.14, 0.16, 'square'], [784, 0.28, 0.16, 'square'], [1047, 0.42, 0.55, 'square']]
+  };
+  var stage = document.getElementById('stage');
+  var pendingCards = [];
+  var showingCard = false;
+
+  function playPreset(ctx, name, volume) {
+    (PRESETS[name] || []).forEach(function (note) {
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      var start = ctx.currentTime + note[1];
+      var peak = Math.max(0.0001, volume * (note[3] === 'square' ? 0.12 : 0.35));
+      osc.type = note[3];
+      osc.frequency.value = note[0];
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + note[2]);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + note[2] + 0.05);
+    });
+  }
+
+  function playEffect(card) {
+    if (!card.sound && !card.sound_url) return;
+    var ctx;
+    try { ctx = ensureAudioCtx(); } catch (_) { return; }
+    if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+    if (card.sound) {
+      playPreset(ctx, card.sound, card.volume);
+      return;
+    }
+    fetch(card.sound_url)
+      .then(function (res) { return res.arrayBuffer(); })
+      .then(function (bytes) { return ctx.decodeAudioData(bytes); })
+      .then(function (buffer) {
+        var src = ctx.createBufferSource();
+        var gain = ctx.createGain();
+        gain.gain.value = card.volume;
+        src.buffer = buffer;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start();
+      })
+      .catch(function () {});
+  }
+
+  function renderCard(card, image) {
+    var transition = TRANSITIONS.indexOf(card.transition) >= 0 ? card.transition : 'fade';
+    var el = document.createElement('div');
+    el.className = 'card ' + transition + '-in';
+    if (image) el.appendChild(image);
+    if (card.message) {
+      var text = document.createElement('div');
+      text.className = 'message';
+      text.textContent = card.message;
+      // 0 puts its top edge at the top, 100 its bottom edge at the bottom.
+      text.style.top = card.text_position + '%';
+      text.style.transform = 'translateY(-' + card.text_position + '%)';
+      text.style.color = card.text_color;
+      text.style.fontSize = card.text_size + 'vmin';
+      el.appendChild(text);
+    }
+    stage.appendChild(el);
+    playEffect(card);
+    setTimeout(function () {
+      el.className = 'card ' + transition + '-out';
+      setTimeout(function () {
+        stage.removeChild(el);
+        showingCard = false;
+        showNextCard();
+      }, TRANSITION_MS);
+    }, card.duration_ms);
+  }
+
+  function showNextCard() {
+    if (showingCard || !pendingCards.length) return;
+    showingCard = true;
+    var card = pendingCards.shift();
+    if (!card.image_url) {
+      renderCard(card, null);
+      return;
+    }
+    // Wait for the image so the card does not jump, but never stall the queue on it.
+    var image = new Image();
+    var done = false;
+    function finish(loaded) {
+      if (done) return;
+      done = true;
+      renderCard(card, loaded ? image : null);
+    }
+    image.onload = function () { finish(true); };
+    image.onerror = function () { finish(false); };
+    setTimeout(function () { finish(false); }, 2000);
+    image.src = card.image_url;
+  }
+
+  function enqueueCard(card) {
+    pendingCards.push(card);
+    if (pendingCards.length > MAX_PENDING_CARDS) {
+      var welcome = pendingCards.findIndex(function (c) { return String(c.key).indexOf('first_') === 0; });
+      pendingCards.splice(welcome >= 0 ? welcome : 0, 1);
+    }
+    showNextCard();
+  }
+
+  function scheduleReconnect() {
+    var delay = reconnectDelayMs;
+    reconnectDelayMs = Math.min(reconnectDelayMs * 2, RECONNECT_MAX_MS);
+    setTimeout(connect, delay);
+  }
+
+  function connect() {
+    var ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (_) {
+      scheduleReconnect();
+      return;
+    }
+
+    ws.onopen = function () {
+      reconnectDelayMs = 1000;
+    };
+
+    ws.onmessage = function (event) {
+      try {
+        var data = JSON.parse(event.data);
+        if (data.type === 'overlay_event') enqueueCard(data);
+      } catch (_) {}
+    };
+
+    ws.onclose = scheduleReconnect;
+  }
+
+  connect();
+})();
+</script>
+</body>
+</html>

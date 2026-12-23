@@ -304,6 +304,10 @@ twitch:
     - "StreamElements"
     - "Moobot"
   response_speed: "natural" # "instant" | "fast" | "natural" | "slow"
+  show_comments: true # list comments on screen; reading aloud is set under tts
+  comment_background: 0.65 # 0 (clear) to 1
+  comment_font_size: 28 # px in the OBS source; names are drawn smaller
+  comment_start: "top" # top (new rows go below, like Twitch chat) | bottom
   tts:
     enabled: false
     voice: ""
@@ -318,3 +322,58 @@ twitch:
     ignore_commands: true
     strip_emotes: true
     max_queue_size: 20
+  overlay:
+    volume: 0.6
+    duration_seconds: 5
+    text_position: 90 # message height: 0 top .. 100 bottom
+    text_color: "#ffffff"
+    text_size: 6 # percent of the source's shorter side
+    events:
+      follow:
+        enabled: true
+        message: "{name}さん、フォローありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      subscribe:
+        enabled: true
+        message: "{name}さん、サブスクありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      resubscribe:
+        enabled: true
+        message: "{name}さん、{months}か月目のサブスクありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      gift:
+        enabled: true
+        message: "{name}さんが{count}個のサブスクをギフト！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      raid:
+        enabled: true
+        message: "{name}さんが{viewers}人でレイド！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      bits:
+        enabled: true
+        message: "{name}さん、{count}ビッツありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      first_in_stream:
+        enabled: true
+        message: "{name}さん、いらっしゃい！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      first_ever:
+        enabled: true
+        message: "{name}さん、はじめまして！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down

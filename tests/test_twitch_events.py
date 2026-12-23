@@ -107,7 +107,7 @@ async def test_gift_recipients_are_skipped_and_anonymous_gifter_is_named():
     await asyncio.sleep(0.1)
 
     assert _dispatched(client) == [("gift", {
-        "user_id": None, "user_login": None, "user_name": "匿名さん", "count": 5, "tier": "1000",
+        "user_id": None, "user_login": None, "user_name": "匿名", "count": 5, "tier": "1000",
     })]
 
 

@@ -72,3 +72,16 @@ async def test_cheer_chat_is_left_to_the_cheer_event_only_when_subscribed(missin
     await client._on_chat_message(message)
 
     assert client.on_message_callback.await_count == expected_calls
+
+
+@pytest.mark.anyio
+async def test_disabling_stops_eventsub_even_while_subscribing():
+    server = MagicMock()
+    server.config.settings = {"twitch": {"enabled": False}}
+    server.twitch_client.is_chat_started = False
+    server.twitch_client.is_eventsub_started = False  # Worker has not finished.
+    server.twitch_client.stop_eventsub = AsyncMock()
+
+    await TwitchService(server).sync_client()
+
+    server.twitch_client.stop_eventsub.assert_awaited_once()

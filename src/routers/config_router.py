@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from core.engine import build_stt_engine_manager
 from core.speech_runtime import DEFAULT_STT_MODEL, get_speech_status
+from core.twitch_overlay_config import event_settings, validate_asset
 
 logger = logging.getLogger(__name__)
 
@@ -85,17 +86,36 @@ def create_config_router(get_server):
         path = _find_obs_html("obs.html")
         return {"file_uri": path.as_uri()}
 
-    @router.get("/obs-tts.html", response_class=HTMLResponse)
-    async def obs_tts_page():
-        """Serve the standalone OBS Twitch comment TTS audio-only browser source."""
-        path = _find_obs_html("obs-tts.html")
+    @router.get("/obs-events.html", response_class=HTMLResponse)
+    async def obs_events_page():
+        """Serve the standalone OBS Twitch event card browser source."""
+        path = _find_obs_html("obs-events.html")
         return HTMLResponse(content=path.read_text(encoding="utf-8"))
 
-    @router.get("/obs-tts-html-path")
-    async def obs_tts_html_path():
-        """Return the file:// URI for obs-tts.html (survives OBS starting before Parcera)."""
-        path = _find_obs_html("obs-tts.html")
-        return {"file_uri": path.as_uri()}
+    @router.get("/obs-events-html-path")
+    async def obs_events_html_path():
+        """Return the file:// URI for obs-events.html (survives OBS starting before Parcera)."""
+        return {"file_uri": _find_obs_html("obs-events.html").as_uri()}
+
+    @router.get("/obs-comments.html", response_class=HTMLResponse)
+    async def obs_comments_page():
+        """Serve the standalone OBS Twitch comment viewer browser source."""
+        path = _find_obs_html("obs-comments.html")
+        return HTMLResponse(content=path.read_text(encoding="utf-8"))
+
+    @router.get("/obs-comments-html-path")
+    async def obs_comments_html_path():
+        """Return the file:// URI for obs-comments.html."""
+        return {"file_uri": _find_obs_html("obs-comments.html").as_uri()}
+
+    @router.get("/overlay-asset/{key}/{kind}")
+    async def serve_overlay_asset(key: str, kind: str):
+        """Serve an overlay image or sound. The path comes from settings only."""
+        configured = event_settings(get_server().config.settings, key).get(kind)
+        asset = validate_asset(configured, kind)
+        if asset is None:
+            raise HTTPException(status_code=404, detail="Asset not found")
+        return FileResponse(asset, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @router.get("/obs-asset/{avatar_type}/{filename}")
     async def serve_obs_asset(avatar_type: str, filename: str):
@@ -172,6 +192,7 @@ def create_config_router(get_server):
 
             # 1. Update Non-structural config (Prompts, VAD)
             server.apply_runtime_config()
+            server.twitch_overlay_service.apply_settings()
 
             # 2. Check for Providers Change
             stt_cfg = server.config.get("stt", {})

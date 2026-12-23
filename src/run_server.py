@@ -37,6 +37,7 @@ from routers.optional_packages_router import create_optional_packages_router
 from services.twitch_service import TwitchService
 from services.twitch_tts_service import TwitchTTSService
 from core.ws_sender import WsSender
+from services.twitch_overlay_service import TwitchOverlayService
 from services.training_service import TrainingService
 
 from core.interaction import InteractionController
@@ -108,6 +109,7 @@ class ParceraServer(ParceraAvatarBase):
         self._tts_client_id: Optional[str] = None
         self.twitch_tts_service = TwitchTTSService(self)
         self.twitch_service = TwitchService(self)
+        self.twitch_overlay_service = TwitchOverlayService(self)
 
         # Teacher LLM for Training
         class TeacherLLM:
@@ -485,6 +487,8 @@ async def lifespan(app: FastAPI):
     if hasattr(parcera_server, '_warmup_task'): parcera_server._warmup_task.cancel()
     if hasattr(parcera_server, '_twitch_task'): parcera_server._twitch_task.cancel()
     await parcera_server.twitch_tts_service.close()
+    parcera_server.twitch_service._stop_stream_poller()
+    await parcera_server.twitch_overlay_service.close()
     await parcera_server.cleanup()
     if parcera_server.tts_engine_manager:
         await parcera_server.tts_engine_manager.stop()
@@ -563,7 +567,7 @@ app.include_router(parcera_server.aiavatar_server.get_websocket_router())
 
 @app.websocket("/ws/tts")
 async def twitch_tts_websocket(websocket: WebSocket):
-    """Dedicated single-client WebSocket for OBS comment TTS browser source."""
+    """Dedicated single-client WebSocket for reading comments aloud in OBS."""
     await websocket.accept()
     cid = f"obs-tts:{uuid.uuid4().hex}"
     prev = parcera_server._tts_ws
@@ -594,7 +598,38 @@ async def twitch_tts_websocket(websocket: WebSocket):
             parcera_server._tts_ws = None
             parcera_server._tts_client_id = None
             parcera_server.playback_coordinator.on_client_disconnected(cid)
+            parcera_server.twitch_overlay_service.reader_freed()
             logger.info("OBS TTS WebSocket disconnected (%s).", cid)
+
+
+@app.websocket("/ws/comments")
+async def twitch_comments_websocket(websocket: WebSocket):
+    """Broadcast WebSocket for OBS comment viewer browser sources."""
+    await websocket.accept()
+    overlay = parcera_server.twitch_overlay_service
+    overlay.add_comment_client(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        overlay.remove_comment_client(websocket)
+
+
+@app.websocket("/ws/events")
+async def twitch_events_websocket(websocket: WebSocket):
+    """Broadcast WebSocket for OBS event card browser sources."""
+    await websocket.accept()
+    overlay = parcera_server.twitch_overlay_service
+    overlay.add_event_client(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        overlay.remove_event_client(websocket)
 
 
 if __name__ == "__main__":

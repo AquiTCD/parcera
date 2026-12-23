@@ -7,6 +7,9 @@ from core.chat_logger import chat_logger
 
 logger = logging.getLogger(__name__)
 
+STREAM_POLL_SECONDS = 60.0
+
+
 class TwitchService:
     CLEAN_TEXT_RE = re.compile(r"[^\w\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]")
     MAX_QUEUE_SIZE = 3
@@ -20,6 +23,8 @@ class TwitchService:
         self.queue = asyncio.Queue()
         self.last_user_response_times: dict[str, float] = {}
         self.last_global_response_time: float = 0.0
+        self._stream_poller: asyncio.Task | None = None
+        self._sync_lock = asyncio.Lock()
 
     def _calculate_wait_time(self, text: str) -> float:
         twitch_cfg = self.server.config.get("twitch", {})
@@ -215,6 +220,29 @@ class TwitchService:
             logger.error(f"Error invoking AI from Twitch: {e}")
             self.server.set_busy(TWITCH_SESSION_ID, False)
 
+    def _start_stream_poller(self):
+        if self._stream_poller is None or self._stream_poller.done():
+            self._stream_poller = asyncio.create_task(self._poll_stream())
+
+    def _stop_stream_poller(self):
+        if self._stream_poller is not None:
+            self._stream_poller.cancel()
+            self._stream_poller = None
+
+    async def _poll_stream(self):
+        """Track the live stream; stream.online alone can be missed."""
+        while True:
+            try:
+                client = getattr(self.server, "twitch_client", None)
+                overlay = getattr(self.server, "twitch_overlay_service", None)
+                if client is not None and overlay is not None:
+                    overlay.set_stream(await client.get_stream_id())
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.debug(f"Twitch: Could not check the stream state: {e}")
+            await asyncio.sleep(STREAM_POLL_SECONDS)
+
     def _should_react(self, event_type: str) -> bool:
         """Whether the AI should respond to this event (react_to_* toggles)."""
         twitch_cfg = self.server.config.settings.get("twitch", {})
@@ -239,6 +267,11 @@ class TwitchService:
 
     async def sync_client(self):
         """Synchronize twitch client state with current config."""
+        # Saves arrive back to back; each pass must see the latest settings.
+        async with self._sync_lock:
+            await self._sync_client()
+
+    async def _sync_client(self):
         if not hasattr(self.server, "twitch_client") or self.server.twitch_client is None:
             return
 
@@ -261,28 +294,53 @@ class TwitchService:
             if tts_service is not None and hasattr(tts_service, "enqueue_comment"):
                 await tts_service.enqueue_comment(user_name, text, emotes=emotes)
 
+        async def comment_callback(comment):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.broadcast_comment(comment["display_name"], comment["text"])
+                overlay.spawn_first_comment(comment)
+
+        async def stream_online_callback(stream_id):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.set_stream(stream_id)
+
         async def event_callback(event_type, data):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.show_event(event_type, {
+                    "name": data.get("user_name"),
+                    "viewers": data.get("viewers"),
+                    "months": data.get("months"),
+                    "count": data.get("count"),
+                })
+
             user_name = data.get("user_name", "Unknown")
             detail = self._event_detail(event_type, data)
             if detail and self._should_react(event_type):
                 await self.enqueue(user_name, detail, event_type=event_type)
 
         if enabled:
+            self.server.twitch_client.on_stream_online_callback = stream_online_callback
             if not self.server.twitch_client.is_chat_started:
                 await self.server.twitch_client.start_chat(
                     on_message=chat_callback,
                     on_tts_message=tts_chat_callback,
+                    on_comment=comment_callback,
                 )
             else:
                 self.server.twitch_client.on_message_callback = chat_callback
                 self.server.twitch_client.on_tts_message_callback = tts_chat_callback
+                self.server.twitch_client.on_comment_callback = comment_callback
 
             if not self.server.twitch_client.is_eventsub_started:
                 await self.server.twitch_client.start_eventsub(on_event=event_callback)
             else:
                 self.server.twitch_client.on_event_callback = event_callback
+            self._start_stream_poller()
         else:
+            self._stop_stream_poller()
             if self.server.twitch_client.is_chat_started:
                 await self.server.twitch_client.stop_chat()
-            if self.server.twitch_client.is_eventsub_started:
-                await self.server.twitch_client.stop_eventsub()
+            # Unconditional: subscriptions may still be in progress.
+            await self.server.twitch_client.stop_eventsub()

@@ -17,7 +17,7 @@ class TwitchClient:
     # A resub shared in chat can arrive beside a plain subscribe; wait to tell them apart.
     # Estimate, not yet checked against real events.
     SUBSCRIBE_HOLD_SECONDS = 5.0
-    ANONYMOUS_NAME = "匿名さん"
+    ANONYMOUS_NAME = "匿名"
     
     DEFAULT_SCOPES = [
         AuthScope.CHAT_READ,
@@ -45,6 +45,7 @@ class TwitchClient:
         # Callbacks
         self.on_message_callback: Optional[Callable] = None
         self.on_tts_message_callback: Optional[Callable] = None
+        self.on_comment_callback: Optional[Callable] = None
         self.on_event_callback: Optional[Callable] = None
         self.on_stream_online_callback: Optional[Callable] = None
 
@@ -144,7 +145,8 @@ class TwitchClient:
             logger.error(f"Failed to initialize Twitch client: {e}")
             return False
 
-    async def start_chat(self, on_message: Callable, on_tts_message: Optional[Callable] = None):
+    async def start_chat(self, on_message: Callable, on_tts_message: Optional[Callable] = None,
+                         on_comment: Optional[Callable] = None):
         """Connect to Twitch IRC and start listening for messages."""
         if not self.twitch:
             logger.error("Twitch client not initialized. Cannot start chat.")
@@ -154,6 +156,7 @@ class TwitchClient:
             self.bind_main_loop()
             self.on_message_callback = on_message
             self.on_tts_message_callback = on_tts_message
+            self.on_comment_callback = on_comment
 
             if self.chat and self.is_chat_started:
                 return True
@@ -394,15 +397,22 @@ class TwitchClient:
             logger.debug(f"Twitch Chat ignored user: {msg.user.name}")
             return
 
-        for pattern in self.ng_words_patterns:
-            if pattern.search(msg.text):
-                logger.debug(f"Twitch Chat filtered by NG word ({pattern.pattern}): {msg.user.name}")
-                return
+        display_name = getattr(msg.user, "display_name", None) or msg.user.name
+        # An NG word in the text or the name drops the comment everywhere: screen, speech and AI.
+        if self._contains_ng_word(msg.text, display_name, msg.user.name):
+            logger.debug(f"Twitch Chat filtered by NG word: {msg.user.name}")
+            return
 
         text = msg.text
-        display_name = getattr(msg.user, "display_name", None) or msg.user.name
         emotes = getattr(msg, "emotes", None)
         logger.info(f"Twitch Chat received: <{display_name}> {text}")
+
+        # The comment viewer shows every comment that passed the filters.
+        if self.on_comment_callback:
+            try:
+                await self.on_comment_callback(self._to_comment(msg, display_name))
+            except Exception as e:
+                logger.error(f"Twitch comment callback error: {e}", exc_info=True)
 
         # Dispatch to comment TTS BEFORE wake_word check so all non-NG comments are read.
         if self.on_tts_message_callback:
@@ -425,6 +435,20 @@ class TwitchClient:
 
         if self.on_message_callback:
             await self.on_message_callback(display_name, text)
+
+    @staticmethod
+    def _to_comment(msg: ChatMessage, display_name: str) -> dict:
+        badges = getattr(msg.user, "badges", None)
+        bits = getattr(msg, "bits", 0)
+        return {
+            "user_id": getattr(msg.user, "id", None),
+            "login": msg.user.name,
+            "display_name": display_name,
+            "text": msg.text,
+            "first": getattr(msg, "first", False) is True,
+            "bits": bits if isinstance(bits, int) else 0,
+            "is_broadcaster": isinstance(badges, dict) and "broadcaster" in badges,
+        }
 
     async def _on_token_refresh(self, access_token: str, refresh_token: str):
         logger.info("Twitch access token refreshed.")
@@ -449,6 +473,15 @@ class TwitchClient:
         
         return None
 
+    async def get_stream_id(self) -> Optional[str]:
+        """Id of the live stream, or None when offline. Raises when it cannot be checked."""
+        user = await self.get_me()
+        if not user or not self.twitch:
+            raise RuntimeError("Twitch user is unavailable")
+        async for stream in self.twitch.get_streams(user_id=[user.id]):
+            return stream.id
+        return None
+
     async def stop_chat(self):
         if self.chat:
             self.chat.stop()
@@ -459,7 +492,10 @@ class TwitchClient:
     async def stop_eventsub(self):
         self._cancel_subscription_worker()
         if self.eventsub:
-            await self.eventsub.stop()
+            try:
+                await self.eventsub.stop()
+            except RuntimeError as e:  # Raised when it never finished starting.
+                logger.debug(f"Twitch EventSub was not running: {e}")
             self.eventsub = None
             self.is_eventsub_started = False
             logger.info("Twitch EventSub listener stopped.")

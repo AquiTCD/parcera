@@ -269,6 +269,7 @@ async def test_twitch_service_sync_client():
     # Disable Chat -> stop_chat
     server.config.settings["twitch"]["enabled"] = False
     server.twitch_client.stop_chat = AsyncMock()
+    server.twitch_client.stop_eventsub = AsyncMock()
     await twitch.sync_client()
     server.twitch_client.stop_chat.assert_called_once()
 @pytest.mark.anyio

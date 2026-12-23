@@ -1,8 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Any, Dict, Optional
 import asyncio
 import logging
+
+from core.twitch_overlay_config import EVENT_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +17,14 @@ class TwitchTestTTSRequest(BaseModel):
     text: str = "これはTwitchコメント読み上げのテストです。"
     user_name: str = "テストユーザー"
     settings_override: Optional[Dict[str, Any]] = None
+
+class TwitchTestOverlayRequest(BaseModel):
+    key: str
+    override: Optional[Dict[str, Any]] = None
+
+
+TEST_USER_NAME = "テストユーザー"
+
 
 def create_twitch_router(get_server):
     router = APIRouter(prefix="/twitch", tags=["twitch"])
@@ -117,6 +127,26 @@ def create_twitch_router(get_server):
         await server.twitch_service.enqueue(test_user, detail, event_type=event_type)
         logger.info(f"Triggered simulated Twitch event: {event_type} (as {test_user})")
         return {"success": True, "event_type": event_type}
+
+    @router.post("/test-overlay")
+    async def test_overlay(req: TwitchTestOverlayRequest, request: Request):
+        """Show a sample comment or event card. No AI, cooldown or first-comment state."""
+        if "origin" in request.headers:
+            raise HTTPException(status_code=403, detail="Browser requests are not allowed")
+        overlay = get_server().twitch_overlay_service
+        if req.key == "comment":
+            if not overlay.has_comment_viewers:
+                raise HTTPException(status_code=400, detail="OBS のコメントソースが接続されていません。")
+            if not overlay.shows_comments:
+                raise HTTPException(status_code=400, detail="コメントの画面表示がオフです。")
+            overlay.broadcast_comment(TEST_USER_NAME, "これはコメント欄のテストです。", seconds=10)
+            return {"success": True}
+        if req.key not in EVENT_KEYS:
+            raise HTTPException(status_code=400, detail="Unknown event")
+        values = {"name": TEST_USER_NAME, "viewers": 10, "months": 3, "count": 5}
+        if overlay.show_event(req.key, values, override=req.override or {}) == "not_connected":
+            raise HTTPException(status_code=400, detail="OBS の演出ソースが接続されていません。")
+        return {"success": True}
 
     @router.post("/test-tts")
     async def test_tts(req: TwitchTestTTSRequest):

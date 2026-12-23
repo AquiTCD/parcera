@@ -297,6 +297,10 @@ class TwitchSettings(BaseModel):
     ng_words: List[str] = Field(default_factory=list)
     ignored_users: List[str] = Field(default_factory=list)
     response_speed: str = Field(default="natural")
+    show_comments: bool = Field(default=True)
+    comment_background: float = Field(default=0.65)
+    comment_font_size: int = Field(default=28)
+    comment_start: str = Field(default="top")
     tts: TwitchTTSSettings = Field(default_factory=TwitchTTSSettings)
 
 # --- Root Configuration Model ---
