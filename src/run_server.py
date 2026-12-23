@@ -330,8 +330,6 @@ class ParceraServer(ParceraAvatarBase):
         if hasattr(self.vad, "volume_db_threshold"):
             new_threshold = vad_cfg.get("volume_db_threshold", -20.0)
             self.vad.volume_db_threshold = new_threshold
-            if hasattr(self, "mic_analyzer") and self.mic_analyzer:
-                self.mic_analyzer.set_threshold_db(new_threshold)
         if hasattr(self.vad, "silence_duration_threshold"):
             self.vad.silence_duration_threshold = vad_cfg.get("silence_duration_threshold", 0.4)
         if hasattr(self.vad, "max_duration"):
@@ -344,6 +342,7 @@ class ParceraServer(ParceraAvatarBase):
 
         # mic_device_id: restart MicAnalyzer only if device actually changed
         if self.mic_analyzer:
+            _apply_vad_settings(self.mic_analyzer, vad_cfg)
             self.mic_analyzer.set_muted(vad_cfg.get("start_muted", False))
             new_device = self.config.get("app", {}).get("mic_device_id") or None
             normalized = None if (not new_device or new_device == "default") else new_device
@@ -529,6 +528,14 @@ async def start_stt_engine(server: ParceraServer) -> None:
         server.current_stt_provider = provider
 
 
+def _apply_vad_settings(mic: MicAnalyzer, vad_cfg: dict) -> None:
+    mic.set_threshold_db(vad_cfg.get("volume_db_threshold", -20.0))
+    mic.set_timing(
+        silence_sec=float(vad_cfg.get("silence_duration_threshold") or 0.4),
+        max_sec=float(vad_cfg.get("max_duration") or 15.0),
+    )
+
+
 async def start_microphone(server: ParceraServer) -> None:
     """Start Python-side audio capture (STT + OBS lipsync broadcast)."""
     settings = server.config.settings
@@ -538,7 +545,7 @@ async def start_microphone(server: ParceraServer) -> None:
     mic.set_broadcast_callback(server._broadcast_json)
     mic.set_stt_callback(functools.partial(handle_mic_audio, server))
     mic.set_busy_gate(functools.partial(mic_is_blocked, server))
-    mic.set_threshold_db(vad_cfg.get("volume_db_threshold", -20.0))
+    _apply_vad_settings(mic, vad_cfg)
     mic.set_muted(vad_cfg.get("start_muted", False))
     mic.set_mic_device(settings.get("app", {}).get("mic_device_id"))
     # Opening the device blocks while macOS shows its permission prompt.

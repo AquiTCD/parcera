@@ -14,6 +14,7 @@ the frontend from running a redundant amplitude comparison.
 
 import asyncio
 import logging
+from collections import deque
 from typing import Any, Coroutine, Optional, Callable
 
 import numpy as np
@@ -27,6 +28,8 @@ CHUNK_FRAMES = 512  # ~32ms per callback at 16kHz
 SILENCE_CHUNKS_TO_FLUSH = 15  # ~480ms of post-speech silence before STT trigger
 MIN_SPEECH_CHUNKS = 5         # ~160ms minimum speech to reject brief noise spikes
 MAX_SPEECH_CHUNKS = 300       # ~9.6s max before forcing an early STT flush
+PREROLL_CHUNKS = 8            # ~0.25s kept from before speech is detected
+END_THRESHOLD_MARGIN_DB = 6.0  # speech ends this far below the level that starts it
 
 # Spectral centroid boundaries (Hz) for Japanese vowel classification.
 # Matches the thresholds used in ui/renderer/lib/audio.ts VOWEL_BOUNDARIES_HZ.
@@ -54,7 +57,11 @@ class MicAnalyzer:
         self._vad_buffer: list[bytes] = []
         self._is_speaking: bool = False
         self._silence_count: int = 0
-        self._speech_chunk_count: int = 0
+        self._speech_chunk_count: int = 0  # chunks above the start threshold
+        self._total_chunks: int = 0
+        self._preroll: deque[bytes] = deque(maxlen=PREROLL_CHUNKS)
+        self._silence_limit: int = SILENCE_CHUNKS_TO_FLUSH
+        self._max_chunks: int = MAX_SPEECH_CHUNKS
 
         # Written by the event loop, read by the audio thread. Only the audio thread
         # touches the VAD state.
@@ -101,11 +108,19 @@ class MicAnalyzer:
         """While muted, audio is never buffered or sent to STT."""
         self.muted = bool(muted)
 
+    def set_timing(self, silence_sec: float, max_sec: float) -> None:
+        """How much silence ends an utterance, and the longest one may run."""
+        per_chunk = CHUNK_FRAMES / SAMPLE_RATE
+        self._silence_limit = max(1, round(silence_sec / per_chunk))
+        self._max_chunks = max(MIN_SPEECH_CHUNKS, round(max_sec / per_chunk))
+
     def _reset_vad(self) -> None:
         self._vad_buffer = []
+        self._preroll.clear()
         self._is_speaking = False
         self._silence_count = 0
         self._speech_chunk_count = 0
+        self._total_chunks = 0
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -176,39 +191,43 @@ class MicAnalyzer:
             self._reset_vad()
         elif self._stt_callback:
             self._blocked_quiet = SILENCE_CHUNKS_TO_FLUSH
-            if speaking:
-                self._is_speaking = True
-                self._silence_count = 0
-                self._speech_chunk_count += 1
-                self._vad_buffer.append(audio_int16.tobytes())
-                if self._speech_chunk_count >= MAX_SPEECH_CHUNKS:
-                    audio_data = b''.join(self._vad_buffer)
-                    logger.debug(f"VAD: forced early flush after {self._speech_chunk_count} chunks")
-                    asyncio.run_coroutine_threadsafe(self._stt_callback(audio_data), self._loop)
-                    self._vad_buffer = []
-                    self._is_speaking = False
-                    self._silence_count = 0
-                    self._speech_chunk_count = 0
-            elif self._is_speaking:
-                self._vad_buffer.append(audio_int16.tobytes())
-                self._silence_count += 1
-                if self._silence_count >= SILENCE_CHUNKS_TO_FLUSH:
-                    if self._speech_chunk_count >= MIN_SPEECH_CHUNKS:
-                        audio_data = b''.join(self._vad_buffer)
-                        logger.debug(
-                            f"VAD flush: {self._speech_chunk_count} speech chunks "
-                            f"({len(audio_data) // 2 / SAMPLE_RATE:.2f}s)"
-                        )
-                        asyncio.run_coroutine_threadsafe(
-                            self._stt_callback(audio_data),
-                            self._loop,
-                        )
-                    else:
-                        log_ignored(IgnoreReason.TOO_SHORT_AUDIO)
-                    self._vad_buffer = []
-                    self._is_speaking = False
-                    self._silence_count = 0
-                    self._speech_chunk_count = 0
+            self._detect_speech(audio_int16.tobytes(), db, speaking)
+
+    def _detect_speech(self, data: bytes, db: float, speaking: bool) -> None:
+        """Energy VAD. `speaking` means above the start threshold."""
+        if not self._is_speaking:
+            if not speaking:
+                self._preroll.append(data)
+                return
+            # Speech begins quietly: keep what came just before it.
+            self._is_speaking = True
+            self._vad_buffer = list(self._preroll)
+            self._preroll.clear()
+
+        self._vad_buffer.append(data)
+        self._total_chunks += 1
+        if speaking:
+            self._speech_chunk_count += 1
+        # Once started, only a clearly lower level counts as silence.
+        if db > self._threshold_db - END_THRESHOLD_MARGIN_DB:
+            self._silence_count = 0
+        else:
+            self._silence_count += 1
+
+        if self._silence_count >= self._silence_limit or self._total_chunks >= self._max_chunks:
+            self._finish_utterance()
+
+    def _finish_utterance(self) -> None:
+        if self._speech_chunk_count >= MIN_SPEECH_CHUNKS:
+            audio_data = b''.join(self._vad_buffer)
+            logger.debug(
+                f"VAD flush: {self._speech_chunk_count} speech chunks "
+                f"({len(audio_data) // 2 / SAMPLE_RATE:.2f}s)"
+            )
+            asyncio.run_coroutine_threadsafe(self._stt_callback(audio_data), self._loop)
+        else:
+            log_ignored(IgnoreReason.TOO_SHORT_AUDIO)
+        self._reset_vad()
 
     # ── Vowel Estimation ──────────────────────────────────────────────────────
 

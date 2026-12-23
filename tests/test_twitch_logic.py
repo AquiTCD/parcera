@@ -432,7 +432,8 @@ async def test_twitch_client_eventsub_handlers():
     sub_mock.event.tier = "1000"
     sub_mock.event.is_gift = False
     await client._on_subscribe(sub_mock)
-    await asyncio.sleep(0.05)
+    # Wait for the delivery itself: a fixed sleep lost the race under load.
+    await asyncio.gather(*client._pending_subscribes.values())
     client.on_event_callback.assert_called_with("subscribe", {**user, "tier": "1000"})
 
 @pytest.mark.anyio
