@@ -24,6 +24,7 @@ ls releases/
 description = "Package distributable DMG (prepare Python sidecar → tauri build)"
 run = """
 bash scripts/prepare_sidecar.sh
+bash scripts/smoke_bundle.sh
 mise run build
 """
 

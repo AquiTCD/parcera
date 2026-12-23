@@ -18,7 +18,7 @@ from typing import Any, List, Optional, Tuple
 import httpx
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from aiavatar.adapter.websocket.server import AIAvatarWebSocketServer
+from aiavatar.adapter.websocket.server import AIAvatarWebSocketServer, WebSocketSessionData
 from aiavatar.sts.models import STSRequest
 from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
@@ -295,6 +295,10 @@ class ParceraServer(ParceraAvatarBase):
             self.aiavatar_server,
             playback_coordinator=self.playback_coordinator,
         )
+        # aiavatar only delivers to sessions it saw start; the bridge never sends that message.
+        twitch_session = WebSocketSessionData()
+        twitch_session.id = TWITCH_SESSION_ID
+        self.aiavatar_server.sessions[TWITCH_SESSION_ID] = twitch_session
 
         self.aiavatar_server.llm = self.llm
         self.aiavatar_server.stt = self.stt

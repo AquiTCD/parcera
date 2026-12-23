@@ -74,13 +74,17 @@ jobs:
           path: |
             ui/resources/bin/python-runtime
             ui/resources/site-packages
-          key: ${{ runner.os }}-sidecar-3.13.13+20260510-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+          key: ${{ runner.os }}-sidecar-3.13.13+20260510-${{ hashFiles('pyproject.toml', 'uv.lock', 'scripts/prepare_sidecar.*') }}
           restore-keys: |
             ${{ runner.os }}-sidecar-3.13.13+20260510-
 
       - name: Prepare Python sidecar
         if: steps.cache-sidecar.outputs.cache-hit != 'true'
         run: ${{ matrix.sidecar_script }}
+
+      - name: Check the bundled Python (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/smoke_bundle.sh
 
       - name: Build Tauri app
         env:

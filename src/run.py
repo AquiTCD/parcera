@@ -2,7 +2,7 @@ import asyncio
 import logging
 import os
 from dotenv import load_dotenv
-from aiavatar import AIAvatar
+from aiavatar.adapter.local.client import AIAvatar
 from core.avatar import ParceraAvatarBase
 from core.engine import TTSEngineManager
 from core.config import load_config_file
