@@ -80,12 +80,11 @@ class PlaybackCoordinator:
         return bool(self._queue)
 
     def ai_occupied(self) -> bool:
-        """An AI answer is being made or played, or other speech is audible now.
+        """An AI answer is being made or played. Comment read-aloud does not count.
 
         Safe to call from the audio thread.
         """
-        tickets = list(self._queue)
-        return any(t.kind == "ai" for t in tickets) or bool(tickets and tickets[0].playback_started)
+        return any(t.kind == "ai" for t in list(self._queue))
 
     def count_pending_tts(self) -> int:
         return sum(1 for t in self._queue if not t.active and t.kind == "tts" and not t.cancelled)

@@ -60,16 +60,41 @@ def test_coordinator_is_occupied_while_the_ai_answers_or_audio_plays():
     coord = PlaybackCoordinator()
     assert coord.ai_occupied() is False
 
+    # Comment read-aloud never closes the mic: the streamer keeps talking over it.
     tts = coord.reserve("tts")
-    assert coord.ai_occupied() is False  # still synthesizing: nothing audible
     coord.begin_playback(tts, ["client"])
-    assert coord.ai_occupied() is True
+    assert coord.ai_occupied() is False
     coord.finish_ticket(tts)
 
     ai = coord.reserve("ai")
     assert coord.ai_occupied() is True
     coord.finish_ticket(ai)
     assert coord.ai_occupied() is False
+
+
+@pytest.mark.asyncio
+async def test_the_mic_stays_closed_for_a_whole_turn():
+    import run_server
+
+    server = MagicMock()
+    server.mic_analyzer.muted = False
+    server.mic_turn_deadline = 0.0
+    server.playback_coordinator = PlaybackCoordinator()
+    server.stt.recognize = AsyncMock(return_value=MagicMock(text="hello there"))
+    server.controller.on_recognized = AsyncMock(return_value=True)
+    server._broadcast_json = AsyncMock()
+    server.get_ai_playback_clients.return_value = []
+    blocked = []
+
+    async def invoke(request):
+        blocked.append(run_server.mic_is_blocked(server))
+        yield MagicMock(type="chunk", text="hi", audio_data=None)
+
+    server.aiavatar_server.sts.invoke = invoke
+    await run_server.handle_mic_audio(server, b"audio")
+
+    assert blocked == [True]
+    assert run_server.mic_is_blocked(server) is False
 
 
 def test_dropped_tts_ticket_is_marked():
