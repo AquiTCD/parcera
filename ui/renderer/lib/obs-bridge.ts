@@ -40,6 +40,7 @@ export const obsApi: ParceraAPI = {
     // Default settings are not available in OBS mode; return empty object.
     return {};
   },
+  restartApp: async () => {},
   saveSettings: noopPromise({ success: false, error: 'OBS mode: read-only' } as OpResult),
   updateSetting: noopPromise({ success: false, error: 'OBS mode: read-only' } as OpResult),
   reloadSettings: async (): Promise<ParceraSettings> => obsApi.getSettings(),
@@ -66,6 +67,9 @@ export const obsApi: ParceraAPI = {
 
   // Logs — not accessible in OBS mode
   getLogHistory: noopPromise([] as LogEntry[]),
+  listLogDates: noopPromise([] as string[]),
+  readLogs: noopPromise({ records: [] as LogEntry[], next_before: null }),
+  exportLogs: noopPromise(null),
   onLogMessage: noopUnsubscribe,
 
   // Models — forward to Python backend
@@ -87,6 +91,8 @@ export const obsApi: ParceraAPI = {
   twitchGetAuthStatus: noopPromise(false),
   twitchClearAuth: noopPromise(false),
   twitchTestEvent: noopPromise({ success: false } as OpResult),
+  twitchTestOverlay: noopPromise({ success: false } as OpResult),
+  selectOverlayAsset: noopPromise(null as string | null),
   getTwitchStatus: noopPromise({ initialized: false } as TwitchStatus),
   onTwitchAuthStatus: noopUnsubscribe,
 

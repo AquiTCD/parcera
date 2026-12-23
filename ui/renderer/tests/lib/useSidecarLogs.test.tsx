@@ -11,7 +11,13 @@ vi.mock('../../lib/tauri-bridge', () => ({ api: mockApi }));
 
 const { useSidecarLogs } = await import('../../lib/hooks/useSidecarLogs');
 
-const makeLog = (text: string): LogEntry => ({ source: 'stdout', text, timestamp: new Date().toISOString() });
+const makeLog = (msg: string): LogEntry => ({
+  ts: new Date().toISOString(),
+  level: 'INFO',
+  cat: 'lifecycle',
+  src: 'test',
+  msg,
+});
 
 describe('useSidecarLogs', () => {
   beforeEach(() => {

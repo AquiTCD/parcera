@@ -1,5 +1,7 @@
+import asyncio
 import os
 import pytest
+from collections import deque
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.core import engine
@@ -122,6 +124,65 @@ def test_build_tts_engine_manager_skips_missing_add_voice(tmp_path):
     assert manager.args == ["serve", "irodori-tts-v5-pdd4", "--add-voice", f"ok={existing}"]
 
 
+def _stream(data: bytes) -> asyncio.StreamReader:
+    reader = asyncio.StreamReader()
+    reader.feed_data(data)
+    reader.feed_eof()
+    return reader
+
+
+async def test_engine_output_is_drained_into_the_log(tmp_path, caplog):
+    """An unread pipe fills up and blocks the engine."""
+    exe = tmp_path / "speech"
+    exe.write_text(
+        "#!/bin/sh\n"
+        "i=0; while [ $i -lt 3000 ]; do echo \"out $i\"; echo \"progress $i ........................\" >&2; i=$((i+1)); done\n"
+        "printf '\\rlast-line\\n'\n"
+    )
+    exe.chmod(0o755)
+    manager = TTSEngineManager(str(exe), "http://127.0.0.1:18099", health_path="/health")
+    manager.is_running = AsyncMock(return_value=False)
+    caplog.set_level("DEBUG")
+
+    with pytest.raises(RuntimeError, match="exited early with code 0"):
+        await asyncio.wait_for(manager.start(), 20)
+
+    lines = [r.getMessage() for r in caplog.records if r.name.endswith("engine.output")]
+    assert any("out 2999" in line for line in lines)
+    assert any("last-line" in line for line in lines)
+
+
+async def test_an_error_printed_onto_a_progress_bar_is_kept():
+    from src.core.engine import _drain
+
+    # A bar ends with a carriage return; a crash message ends the line it lands on.
+    data = b"loading:  42%|###  | 3/9libc++abi: failed to allocate buffer\n"
+    tail = deque(maxlen=10)
+
+    await _drain(_stream(data), tail)
+
+    assert "failed to allocate buffer" in tail[0]
+
+
+async def test_unfinished_progress_bars_are_not_logged(caplog):
+    from src.core.engine import _drain
+
+    data = (
+        b"emitting double-array:   1% |      |\r"
+        b"emitting double-array:  42% |###   |\r"
+        b"emitting double-array: 100% |######|\n"
+        b"cpu usage 40%\n"
+    )
+    caplog.set_level("DEBUG")
+    tail = deque(maxlen=10)
+
+    await _drain(_stream(data), tail)
+
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["emitting double-array: 100% |######|", "cpu usage 40%"]
+    assert list(tail) == lines
+
+
 async def test_start_detects_early_crash_with_stderr(tmp_path):
     exe = tmp_path / "speech"
     exe.write_text("")
@@ -130,8 +191,8 @@ async def test_start_detects_early_crash_with_stderr(tmp_path):
 
     proc = MagicMock()
     proc.returncode = 2
-    proc.stderr = AsyncMock()
-    proc.stderr.read = AsyncMock(return_value=b"bad model flag")
+    proc.stdout = _stream(b"")
+    proc.stderr = _stream(b"bad model flag\n")
 
     with patch("src.core.engine.asyncio.create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
         with pytest.raises(RuntimeError, match="exited early with code 2: bad model flag"):
@@ -153,6 +214,48 @@ async def test_stop_kills_on_timeout():
     proc.terminate.assert_called_once()
     proc.kill.assert_called_once()
     assert manager.process is None
+
+
+@pytest.mark.parametrize("occupant_is_ours", [True, False])
+async def test_start_replaces_only_our_own_leftover_engine(tmp_path, occupant_is_ours):
+    exe = tmp_path / "speech"
+    exe.write_text("")
+    manager = TTSEngineManager(str(exe), "http://127.0.0.1:18080", args=["serve"], replace_leftover=True)
+    manager.is_running = AsyncMock(return_value=True)
+    command = f"{exe} serve m" if occupant_is_ours else "/Applications/Other.app/speech serve m"
+    # A second, unrelated program listens on the same port at another address.
+    manager._listeners = MagicMock(return_value=[(11, command), (22, "/usr/bin/other-server")])
+    manager._evict_port_occupant = AsyncMock()
+    proc = MagicMock()
+    proc.returncode = None
+
+    with patch("src.core.engine.asyncio.create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
+        await manager.start()
+
+    if occupant_is_ours:
+        manager._evict_port_occupant.assert_awaited_once_with([11])
+    else:
+        manager._evict_port_occupant.assert_not_awaited()
+    assert spawn.await_count == int(occupant_is_ours)
+
+
+async def test_stop_tolerates_an_engine_that_already_exited():
+    manager = TTSEngineManager("/bin/true", "http://127.0.0.1:18080")
+    proc = MagicMock()
+    proc.terminate = MagicMock(side_effect=ProcessLookupError)
+    proc.wait = AsyncMock(return_value=0)
+    manager.process = proc
+
+    await manager.stop()
+
+    assert manager.process is None
+
+
+def test_only_speech_cpp_engines_replace_leftovers():
+    speech = build_tts_engine_manager("speech_cpp", {"engine_path": "~/bin/speech"})
+    aivis = build_tts_engine_manager("aivisspeech", {"engine_path": "~/bin/run"})
+    stt = engine.build_stt_engine_manager("speech_cpp", {"engine_path": "~/bin/speech"})
+    assert (speech.replace_leftover, aivis.replace_leftover, stt.replace_leftover) == (True, False, True)
 
 
 async def test_start_evicts_stale_server_missing_expected_voice(tmp_path):

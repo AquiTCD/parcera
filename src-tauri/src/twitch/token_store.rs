@@ -14,6 +14,11 @@ pub struct TwitchTokenStore {
     path: PathBuf,
 }
 
+fn redact_in_logs(tokens: &TwitchTokens) {
+    crate::logging::sink().register_secret(&tokens.access_token);
+    crate::logging::sink().register_secret(&tokens.refresh_token);
+}
+
 impl TwitchTokenStore {
     pub fn new(path: PathBuf) -> Self {
         Self { path }
@@ -24,6 +29,7 @@ impl TwitchTokenStore {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let content = serde_json::to_string(tokens).map_err(|e| e.to_string())?;
+        redact_in_logs(tokens);
         fs::write(&self.path, content).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -33,7 +39,9 @@ impl TwitchTokenStore {
             return None;
         }
         let content = fs::read_to_string(&self.path).ok()?;
-        serde_json::from_str(&content).ok()
+        let tokens: TwitchTokens = serde_json::from_str(&content).ok()?;
+        redact_in_logs(&tokens);
+        Some(tokens)
     }
 
     pub fn clear(&self) -> Result<(), String> {

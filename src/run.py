@@ -2,17 +2,18 @@ import asyncio
 import logging
 import os
 from dotenv import load_dotenv
-from aiavatar import AIAvatar
+from aiavatar.adapter.local.client import AIAvatar
 from core.avatar import ParceraAvatarBase
 from core.engine import TTSEngineManager
 from core.config import load_config_file
+from core.logsetup import setup_logging
 
 logger = logging.getLogger(__name__)
 
 class ParceraAvatarLocal(ParceraAvatarBase):
     def __init__(self):
         super().__init__()
-        self.config.setup_logging()
+        setup_logging()
 
         # Initialize App for local use
         self.app = AIAvatar(

@@ -121,19 +121,16 @@ def test_get_settings_strips_twitch_credentials():
     assert "TWITCH_SECRET" not in data
 
 
-def test_obs_tts_html_and_path_endpoints():
-    """GET /config/obs-tts.html and /config/obs-tts-html-path serve the standalone TTS page."""
+def test_obs_events_page_shows_cards_only():
+    """Read-aloud moved to the comment source; this page is for event cards."""
     client = _make_client()
-    r_html = client.get("/config/obs-tts.html")
-    assert r_html.status_code == 200
-    assert "/ws/tts" in r_html.text
-    assert "4000" in r_html.text
-
-    r_path = client.get("/config/obs-tts-html-path")
-    assert r_path.status_code == 200
-    uri = r_path.json()["file_uri"]
-    assert uri.startswith("file://")
-    assert uri.endswith("obs-tts.html")
+    page = client.get("/config/obs-events.html")
+    assert page.status_code == 200
+    assert "/ws/events" in page.text
+    assert "/ws/tts" not in page.text
+    uri = client.get("/config/obs-events-html-path").json()["file_uri"]
+    assert uri.startswith("file://") and uri.endswith("obs-events.html")
+    assert client.get("/config/obs-tts.html").status_code == 404
 
 
 def test_get_settings_returns_200_with_display_fields():
@@ -165,3 +162,48 @@ def test_path_traversal_in_filename_returns_403(tmp_path):
 
     response = client.get("/config/obs-asset/user/..%2F..%2Fetc%2Fpasswd")
     assert response.status_code in (403, 404)
+
+
+def test_reload_rejects_browser_origin():
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.routers.config_router import create_config_router
+
+    server = MagicMock()
+    app = FastAPI()
+    app.include_router(create_config_router(lambda: server))
+
+    res = TestClient(app).post("/config/reload", json={}, headers={"Origin": "https://evil.example"})
+
+    assert res.status_code == 403
+    server.config.refresh.assert_not_called()
+
+
+def test_obs_asset_serves_images_only(tmp_path):
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.routers.config_router import create_config_router
+
+    (tmp_path / "secret.txt").write_text("secret")
+    server = MagicMock()
+    server.config.get.return_value = {"user": {"assets_dir": str(tmp_path)}}
+    app = FastAPI()
+    app.include_router(create_config_router(lambda: server))
+
+    assert TestClient(app).get("/config/obs-asset/user/secret.txt").status_code == 404
+
+
+def test_obs_comments_page_and_path_endpoints():
+    client = _make_client()
+    page = client.get("/config/obs-comments.html").text
+    assert "/ws/comments" in page
+    # It reads the comments aloud too, and gives way to a newer reader (close 4000).
+    assert "/ws/tts" in page and "playback_done" in page and "4000" in page
+    uri = client.get("/config/obs-comments-html-path").json()["file_uri"]
+    assert uri.startswith("file://") and uri.endswith("obs-comments.html")

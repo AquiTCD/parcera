@@ -1,14 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { api } from '../../lib/api';
 import { SectionProps } from './types';
-import { FieldRow, RestartBadge } from './shared';
+import { FieldRow } from './shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import type { SidecarLogMessage } from '../../../shared/types';
+import { LogViewer } from '../logs/LogViewer';
 
 export const DeveloperSection: React.FC<SectionProps> = ({
   settings,
@@ -16,97 +16,9 @@ export const DeveloperSection: React.FC<SectionProps> = ({
   updateRoot,
   updateNested,
 }) => {
-  const [logs, setLogs] = useState<SidecarLogMessage[]>([]);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    api.getLogHistory().then((history) => {
-      setLogs(history.slice(-100));
-    });
-    return api.onLogMessage((log) => {
-      setLogs((prev) => [...prev.slice(-100), log]);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [logs]);
-
   return (
     <div className="space-y-6">
-      {/* ログビューア */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>ログビューア</CardTitle>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const text = logs
-                    .map((l) => `[${l.timestamp}] [${l.source}] ${l.text.replace(/\x1b\[[0-9;]*m/g, '')}`)
-                    .join('');
-                  navigator.clipboard.writeText(text).catch(() => {});
-                }}
-              >
-                コピー
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const text = logs
-                    .map((l) => `[${l.timestamp}] [${l.source}] ${l.text.replace(/\x1b\[[0-9;]*m/g, '')}`)
-                    .join('');
-                  const blob = new Blob([text], { type: 'text/plain' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-                  a.download = `parcera-log-${ts}.txt`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                保存
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setLogs([])}>
-                クリア
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div
-            ref={scrollRef}
-            className="log-viewer bg-stone-950 border border-border rounded-md p-3 h-64 overflow-y-auto text-xs font-mono"
-          >
-            {logs.length === 0 && (
-              <div className="text-muted-foreground/50">ログを待機中...</div>
-            )}
-            {logs.map((log, i) => {
-              const cleanText = log.text.replace(/\x1b\[[0-9;]*m/g, '');
-              let color = 'text-stone-400';
-              if (log.source === 'stderr') color = 'text-red-400';
-              else if (cleanText.includes('[USER]')) color = 'text-cyan-400';
-              else if (cleanText.includes('[AI]')) color = 'text-green-400';
-              else if (cleanText.includes('[Twitch Chat]') || (cleanText.includes('[Twitch]') && !cleanText.includes('Event'))) color = 'text-yellow-400';
-              else if (cleanText.includes('[Twitch Raid]') || cleanText.includes('[Twitch Follow]') || cleanText.includes('[Twitch Subscribe]')) color = 'text-purple-400';
-              else if (cleanText.includes('(ignored)')) color = 'text-stone-600';
-
-              return (
-                <div key={i} className="mb-1">
-                  <span className="text-stone-600 mr-2">[{log.timestamp}]</span>
-                  <span className={color}>{cleanText}</span>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
+      <LogViewer />
 
       {/* ログ設定 */}
       <Card>
@@ -114,34 +26,6 @@ export const DeveloperSection: React.FC<SectionProps> = ({
           <CardTitle>ログ設定</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <FieldRow label="ログ出力レベル">
-            <Select
-              value={settings.log_level ?? defaultSettings?.log_level ?? 'INFO'}
-              onValueChange={(v) => updateRoot('log_level', v)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="INFO">INFO（標準: 正常動作・エラー）</SelectItem>
-                <SelectItem value="WARNING">WARNING（少なめ: 警告・エラーのみ）</SelectItem>
-                <SelectItem value="ERROR">ERROR（最小: エラー発生時のみ）</SelectItem>
-                <SelectItem value="DEBUG">DEBUG（開発用: すべてのデバッグ出力）</SelectItem>
-              </SelectContent>
-            </Select>
-          </FieldRow>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>シンプルログモード</Label>
-              <p className="text-xs text-muted-foreground">システムログを非表示にし、会話ログのみを表示します。</p>
-            </div>
-            <Switch
-              checked={settings.simple_log ?? false}
-              onCheckedChange={(v) => updateRoot('simple_log', v)}
-            />
-          </div>
-
           <div className="flex items-center justify-between">
             <div>
               <Label>パフォーマンス計測ログを表示（[PERF]）</Label>
@@ -151,6 +35,22 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               onCheckedChange={(v) => updateRoot('profile_mode', v)}
             />
           </div>
+          <FieldRow label="ログを残す期間">
+            <Select
+              value={String(settings.log_retention_days ?? 30)}
+              onValueChange={(v) => updateRoot('log_retention_days', Number(v))}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">7日</SelectItem>
+                <SelectItem value="30">30日</SelectItem>
+                <SelectItem value="90">90日</SelectItem>
+                <SelectItem value="0">無期限（合計500MBまで）</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
         </CardContent>
       </Card>
 
@@ -167,6 +67,12 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               onChange={(e) => updateNested('app', 'port', Number(e.target.value))}
             />
           </FieldRow>
+          <div className="flex items-center justify-end gap-3 text-xs text-muted-foreground">
+            <span>ポート番号は、保存してからアプリを再起動すると反映されます。</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void api.restartApp()}>
+              アプリを再起動
+            </Button>
+          </div>
 
           <FieldRow label="内部音声サンプリングレート (Hz)">
             <Select
@@ -185,17 +91,6 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               </SelectContent>
             </Select>
           </FieldRow>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>GPUアクセラレーション<RestartBadge /></Label>
-              <p className="text-xs text-muted-foreground">OBSキャプチャで問題がある場合はOFFにして再起動。</p>
-            </div>
-            <Switch
-              checked={settings.app?.gpu_acceleration ?? true}
-              onCheckedChange={(v) => updateNested('app', 'gpu_acceleration', v)}
-            />
-          </div>
 
           <div className="flex items-center justify-between">
             <div>

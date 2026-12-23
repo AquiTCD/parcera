@@ -91,6 +91,11 @@ def create_tts_router(get_server):
     async def get_tts_speakers(provider: str = "aivisspeech"):
         """Fetch speakers from an engine, starting it temporarily if needed."""
         server = get_server()
+        # Probing may start an engine, so it must not overlap another engine operation.
+        async with server.engine_lock:
+            return await _fetch_speakers(server, provider)
+
+    async def _fetch_speakers(server, provider: str):
         settings = server.config.settings
         provider_cfg = settings.get("tts", {}).get("providers", {}).get(provider, {})
         api_url = provider_cfg.get("api_url")
@@ -260,14 +265,13 @@ def create_tts_router(get_server):
         server = get_server()
         settings = server.config.settings
         tts_root = settings.get("tts", {})
-        provider = tts_root.get("provider", "aivisspeech")
+        provider = tts_root.get("provider", "speech_cpp")
         provider_cfg = tts_root.get("providers", {}).get(provider, {})
 
         try:
             if provider == "speech_cpp":
-                voice = str(req.voice or provider_cfg.get("voice") or "").strip()
-                if not voice or voice == "none":
-                    raise HTTPException(status_code=400, detail="No speech.cpp voice configured.")
+                # "none" is a real value (the model's default voice); replies send it too.
+                voice = str(req.voice or provider_cfg.get("voice") or "none").strip() or "none"
                 speed = (
                     req.speed
                     if req.speed is not None

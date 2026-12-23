@@ -40,10 +40,7 @@ export function getDefaultsForTab(
     case 'developer': {
       const prevWindows = current.app?.windows;
       return {
-        verbose: defaults.verbose,
         profile_mode: defaults.profile_mode,
-        log_level: defaults.log_level,
-        simple_log: defaults.simple_log,
         app: { ...defaults.app, windows: prevWindows },
       };
     }
@@ -83,9 +80,7 @@ export function getDefaultsForTab(
     case 'system': {
       const prevWindows = current.app?.windows;
       return {
-        verbose: defaults.verbose,
         profile_mode: defaults.profile_mode,
-        log_level: defaults.log_level,
         app: { ...defaults.app, windows: prevWindows },
       };
     }

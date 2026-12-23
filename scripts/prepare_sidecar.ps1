@@ -51,7 +51,7 @@ Write-Host "Cleaning up heavy and macOS-only dependencies..."
 }
 
 Write-Host "Removing optional STT packages (installed on-demand via Settings)..."
-@("moonshine_voice*", "ctranslate2*", "av*", "onnxruntime*", "faster_whisper*", "transformers*") | ForEach-Object {
+@("onnxruntime*", "transformers*") | ForEach-Object {
     Get-ChildItem -Path $SitePackagesDir -Filter $_ -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 }
 

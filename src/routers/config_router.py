@@ -3,19 +3,18 @@ Parcera: Configuration API Router
 
 Handles /config/reload endpoint for hot-reloading settings.
 """
-import asyncio
-import json
 import logging
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from core.engine import build_stt_engine_manager
-from core.speech_runtime import DEFAULT_STT_MODEL, get_speech_status
+from core.engine_switch import apply_latest
+from core.twitch_overlay_config import event_settings, validate_asset
 
 logger = logging.getLogger(__name__)
 
 _SENSITIVE_PROVIDER_KEYS = frozenset({"api_key", "client_secret"})
+_IMAGE_SUFFIXES = frozenset({".png", ".gif", ".webp", ".jpg", ".jpeg"})
 
 
 def _strip_credentials(settings: dict) -> dict:
@@ -84,17 +83,36 @@ def create_config_router(get_server):
         path = _find_obs_html("obs.html")
         return {"file_uri": path.as_uri()}
 
-    @router.get("/obs-tts.html", response_class=HTMLResponse)
-    async def obs_tts_page():
-        """Serve the standalone OBS Twitch comment TTS audio-only browser source."""
-        path = _find_obs_html("obs-tts.html")
+    @router.get("/obs-events.html", response_class=HTMLResponse)
+    async def obs_events_page():
+        """Serve the standalone OBS Twitch event card browser source."""
+        path = _find_obs_html("obs-events.html")
         return HTMLResponse(content=path.read_text(encoding="utf-8"))
 
-    @router.get("/obs-tts-html-path")
-    async def obs_tts_html_path():
-        """Return the file:// URI for obs-tts.html (survives OBS starting before Parcera)."""
-        path = _find_obs_html("obs-tts.html")
-        return {"file_uri": path.as_uri()}
+    @router.get("/obs-events-html-path")
+    async def obs_events_html_path():
+        """Return the file:// URI for obs-events.html (survives OBS starting before Parcera)."""
+        return {"file_uri": _find_obs_html("obs-events.html").as_uri()}
+
+    @router.get("/obs-comments.html", response_class=HTMLResponse)
+    async def obs_comments_page():
+        """Serve the standalone OBS Twitch comment viewer browser source."""
+        path = _find_obs_html("obs-comments.html")
+        return HTMLResponse(content=path.read_text(encoding="utf-8"))
+
+    @router.get("/obs-comments-html-path")
+    async def obs_comments_html_path():
+        """Return the file:// URI for obs-comments.html."""
+        return {"file_uri": _find_obs_html("obs-comments.html").as_uri()}
+
+    @router.get("/overlay-asset/{key}/{kind}")
+    async def serve_overlay_asset(key: str, kind: str):
+        """Serve an overlay image or sound. The path comes from settings only."""
+        configured = event_settings(get_server().config.settings, key).get(kind)
+        asset = validate_asset(configured, kind)
+        if asset is None:
+            raise HTTPException(status_code=404, detail="Asset not found")
+        return FileResponse(asset, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @router.get("/obs-asset/{avatar_type}/{filename}")
     async def serve_obs_asset(avatar_type: str, filename: str):
@@ -132,7 +150,7 @@ def create_config_router(get_server):
         except ValueError:
             raise HTTPException(status_code=403, detail="Access denied")
 
-        if not file_path.exists():
+        if file_path.suffix.lower() not in _IMAGE_SUFFIXES or not file_path.is_file():
             raise HTTPException(status_code=404, detail="Asset not found")
 
         return FileResponse(file_path)
@@ -161,6 +179,9 @@ def create_config_router(get_server):
 
     @router.post("/reload")
     async def reload_config(request: Request):
+        # Only the Tauri backend calls this; browsers always send Origin on POST.
+        if "origin" in request.headers:
+            raise HTTPException(status_code=403, detail="Browser requests are not allowed")
         server = get_server()
         try:
             new_settings = await request.json()
@@ -168,73 +189,17 @@ def create_config_router(get_server):
 
             # 1. Update Non-structural config (Prompts, VAD)
             server.apply_runtime_config()
+            server.twitch_overlay_service.apply_settings()
 
-            # 2. Check for Providers Change
-            stt_cfg = server.config.get("stt", {})
-            new_stt_provider = stt_cfg.get("provider")
-            tts_cfg = server.config.get("tts", {})
-            new_tts_provider = tts_cfg.get("provider", "aivisspeech")
-            llm_cfg = server.config.get("llm", {})
-            new_llm_provider = llm_cfg.get("provider", "gemini")
+            # 2. Providers: waits for any engine operation already running
+            errors = await apply_latest(server)
+            if errors is None:
+                return {"status": "superseded"}
 
-            stt_changed = new_stt_provider != server.current_stt_provider
-            tts_changed = new_tts_provider != server.current_tts_provider
-            # Detect any LLM config change (provider, model, temperature, api_key, …)
-            llm_changed = json.dumps(llm_cfg, sort_keys=True) != server.current_llm_hash
-
-            if llm_changed and not tts_changed:
-                await server.reload_llm()
-
-            if stt_changed:
-                old_stt_mgr = getattr(server, "stt_engine_manager", None)
-                if new_stt_provider == "speech_cpp":
-                    stt_provider_cfg = stt_cfg.get("providers", {}).get("speech_cpp", {})
-                    stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
-                    stt_status = await asyncio.to_thread(get_speech_status, stt_provider_cfg, [stt_model_spec])
-                    if stt_status["ready"]:
-                        if old_stt_mgr is not None:
-                            await old_stt_mgr.stop()
-                        new_mgr = build_stt_engine_manager("speech_cpp", stt_provider_cfg)
-                        if new_mgr is not None:
-                            server.stt_engine_manager = new_mgr
-                            await new_mgr.start()
-                    else:
-                        logger.warning(
-                            f"speech.cpp STT model '{stt_model_spec}' is not installed yet; skipping auto-start."
-                        )
-                        if old_stt_mgr is not None:
-                            await old_stt_mgr.stop()
-                            server.stt_engine_manager = None
-                elif old_stt_mgr is not None:
-                    await old_stt_mgr.stop()
-                    server.stt_engine_manager = None
-                server.reload_stt()
-
-            restart_required = tts_changed
-
-            if restart_required:
-                logger.warning(
-                    f"Provider change detected (STT: {stt_changed}, TTS: {tts_changed}, LLM: {llm_changed}). "
-                    "Server restart is recommended for core engine changes."
-                )
-            else:
-                # Pick up minor config changes (e.g. speaker_id, style, voice_caption, codec_decoder) for the ACTIVE provider
-                old_tts = getattr(server, "tts", None)
-                server.tts = server.factory.build_tts()
-                server._sync_to_server()
-                if old_tts is not None and hasattr(old_tts, "close"):
-                    try:
-                        await old_tts.close()
-                    except Exception as close_err:
-                        logger.warning(f"Failed to close previous TTS client: {close_err}")
-                if not stt_changed:
-                    # Also reload STT so keywords / transcript_mode / api_url edits take effect without restart.
-                    server.reload_stt()
-
-            logger.info(f"Config sync completed (Restart Required: {restart_required})")
+            logger.info("Config sync completed" + (f" with errors: {errors}" if errors else ""))
             return {
-                "status": "ok",
-                "restart_required": restart_required,
+                "status": "error" if errors else "ok",
+                "message": " / ".join(f"{role.upper()}: {msg}" for role, msg in errors.items()),
                 "stt_active": server.current_stt_provider,
                 "tts_active": server.current_tts_provider,
                 "llm_active": server.current_llm_provider,

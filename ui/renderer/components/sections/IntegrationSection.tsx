@@ -14,6 +14,7 @@ import { Separator } from '../ui/separator';
 import { useTwitchAuth } from '../../hooks/useTwitchAuth';
 import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
 import { SpeechCppVoicePicker } from '../settings/SpeechCppVoicePicker';
+import { TwitchOverlayCard } from '../settings/TwitchOverlayCard';
 
 const DEFAULT_SPEECH_CPP_ARGS = [
   'serve',
@@ -36,14 +37,16 @@ export const IntegrationSection: React.FC<SectionProps> = ({
 }) => {
   const { isAuthorized, handleStartAuth, handleClearAuth } = useTwitchAuth(setStatus);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [missingSubscriptions, setMissingSubscriptions] = useState<string[]>([]);
   const [obsTtsConnected, setObsTtsConnected] = useState(false);
   const [twitchChatConnected, setTwitchChatConnected] = useState(false);
-  const [obsTtsFileUri, setObsTtsFileUri] = useState<string | null>(null);
+  const [commentsFileUri, setCommentsFileUri] = useState<string | null>(null);
   const [testTtsText, setTestTtsText] = useState('これはコメント読み上げのテストです！');
   const [testTtsBusy, setTestTtsBusy] = useState(false);
+  const [testEventError, setTestEventError] = useState<string | null>(null);
 
   const port = settings.app?.port || DEFAULT_PORT;
-  const ttsProvider = settings.tts?.provider || 'aivisspeech';
+  const ttsProvider = settings.tts?.provider || 'speech_cpp';
   const isSpeechCpp = ttsProvider === 'speech_cpp';
   const tw = settings.twitch || {};
   const twDefault = defaultSettings?.twitch || {};
@@ -94,6 +97,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
       try {
         const status = await api.getTwitchStatus();
         if (status?.session_id) setSessionId(status.session_id);
+        setMissingSubscriptions(status?.missing_subscriptions ?? []);
       } catch {
         // ignore
       }
@@ -107,57 +111,68 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   }, [isAuthorized, !!sessionId]);
 
   const handleTestEvent = async (type: string) => {
+    setTestEventError(null);
     try {
-      await api.twitchTestEvent(type);
-    } catch {
-      // ignore
+      const res = await api.twitchTestEvent(type);
+      if (res && !res.success) setTestEventError(res.error || 'テストに失敗しました');
+    } catch (e) {
+      setTestEventError(String(e));
     }
   };
 
   useEffect(() => {
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    const fetchObsTtsPath = async () => {
+    const fetchCommentsPath = async () => {
       try {
-        const res = await fetch(buildServerUrl(port, '/config/obs-tts-html-path'));
+        const res = await fetch(buildServerUrl(port, '/config/obs-comments-html-path'));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const uri = typeof data?.file_uri === 'string' && data.file_uri ? data.file_uri : null;
         if (active && uri) {
-          setObsTtsFileUri(uri);
+          setCommentsFileUri(uri);
           return;
         }
       } catch {
         // Server may still be starting up — retry until loaded.
       }
       if (active) {
-        retryTimer = setTimeout(() => void fetchObsTtsPath(), 2000);
+        retryTimer = setTimeout(() => void fetchCommentsPath(), 2000);
       }
     };
-    void fetchObsTtsPath();
+    void fetchCommentsPath();
     return () => {
       active = false;
       if (retryTimer) clearTimeout(retryTimer);
     };
   }, [port]);
 
-  const obsTtsUrl = obsTtsFileUri
-    ? `${obsTtsFileUri}${port !== DEFAULT_PORT ? `${obsTtsFileUri.includes('?') ? '&' : '?'}port=${port}` : ''}`
-    : buildServerUrl(port, '/config/obs-tts.html');
+  const commentsUrl = commentsFileUri
+    ? `${commentsFileUri}${port !== DEFAULT_PORT ? `${commentsFileUri.includes('?') ? '&' : '?'}port=${port}` : ''}`
+    : buildServerUrl(port, '/config/obs-comments.html');
 
-  const handleCopyObsTtsUrl = async () => {
+  const handleTestComment = async () => {
+    try {
+      const res = await api.twitchTestOverlay('comment');
+      if (!res.success) setStatus({ message: res.error || 'テスト表示に失敗しました', type: 'error' });
+    } catch (e) {
+      setStatus({ message: `テスト表示に失敗しました: ${e}`, type: 'error' });
+    }
+  };
+
+  const handleCopyCommentsUrl = async () => {
     // Call clipboard write synchronously within the click gesture (no preceding await fetch).
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(obsTtsUrl);
+        await navigator.clipboard.writeText(commentsUrl);
       } else {
         throw new Error('Clipboard API unavailable');
       }
-      setStatus({ message: 'OBS 読み上げソースURLをコピーしました', type: 'success' });
+      setStatus({ message: 'コメントソースURLをコピーしました', type: 'success' });
     } catch {
       try {
         const textarea = document.createElement('textarea');
-        textarea.value = obsTtsUrl;
+        textarea.value = commentsUrl;
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
@@ -165,7 +180,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
         const copied = document.execCommand('copy');
         document.body.removeChild(textarea);
         if (copied) {
-          setStatus({ message: 'OBS 読み上げソースURLをコピーしました', type: 'success' });
+          setStatus({ message: 'コメントソースURLをコピーしました', type: 'success' });
           return;
         }
       } catch {
@@ -271,22 +286,30 @@ export const IntegrationSection: React.FC<SectionProps> = ({
             </div>
           </div>
 
+          {missingSubscriptions.length > 0 && (
+            <p className="text-xs text-destructive">
+              受け取れないイベントがあります: {missingSubscriptions.join(', ')}（Twitch の再連携か再起動を試してください）
+            </p>
+          )}
+
           <Separator />
 
           {/* 反応するイベント */}
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">反応するイベント</h4>
+            {testEventError && <p className="text-xs text-destructive">{testEventError}</p>}
             {(
               [
                 { key: 'react_to_follow', label: 'フォローに反応する', eventType: 'follow' },
                 { key: 'react_to_subscribe', label: 'サブスクライブに反応する', eventType: 'subscribe' },
                 { key: 'react_to_raid', label: 'レイドに反応する', eventType: 'raid' },
-              ] as Array<{ key: 'react_to_follow' | 'react_to_subscribe' | 'react_to_raid'; label: string; eventType: string }>
+                { key: 'react_to_bits', label: 'ビッツに反応する', eventType: '' },
+              ] as Array<{ key: 'react_to_follow' | 'react_to_subscribe' | 'react_to_raid' | 'react_to_bits'; label: string; eventType: string }>
             ).map(({ key, label, eventType }) => (
               <div key={key} className="flex items-center justify-between">
                 <Label>{label}</Label>
                 <div className="flex items-center gap-2">
-                  {sessionId && isAuthorized && (
+                  {eventType && sessionId && isAuthorized && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -339,6 +362,135 @@ export const IntegrationSection: React.FC<SectionProps> = ({
 
           <Separator />
 
+          {/* 詳細 — 格下げカード */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Separator className="flex-1" />
+              <span className="text-xs text-muted-foreground/60 shrink-0">詳細</span>
+              <Separator className="flex-1" />
+            </div>
+            <div className="rounded-lg bg-card/50 border border-border/50 p-4 space-y-4">
+              <FieldRow label="反応までの待ち時間">
+                <Select
+                  value={tw.response_speed || 'natural'}
+                  onValueChange={(v) => updateNested('twitch', 'response_speed', v)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="instant">なし</SelectItem>
+                    <SelectItem value="fast">短め</SelectItem>
+                    <SelectItem value="natural">標準</SelectItem>
+                    <SelectItem value="slow">長め</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FieldRow>
+              <div className="grid grid-cols-2 gap-4">
+                <FieldRow label="同一ユーザーのクールダウン（秒）">
+                  <Input
+                    type="number"
+                    value={tw.user_cooldown ?? twDefault.user_cooldown ?? 60}
+                    onChange={(e) => updateNested('twitch', 'user_cooldown', Number(e.target.value))}
+                  />
+                </FieldRow>
+                <FieldRow label="全体のクールダウン（秒）">
+                  <Input
+                    type="number"
+                    value={tw.global_cooldown ?? twDefault.global_cooldown ?? 30}
+                    onChange={(e) => updateNested('twitch', 'global_cooldown', Number(e.target.value))}
+                  />
+                </FieldRow>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <FieldRow label="キューの最大数">
+                  <Input
+                    type="number"
+                    value={tw.max_queue_size ?? twDefault.max_queue_size ?? 5}
+                    onChange={(e) => updateNested('twitch', 'max_queue_size', Number(e.target.value))}
+                  />
+                </FieldRow>
+                <FieldRow label="メッセージの有効期限（秒）">
+                  <Input
+                    type="number"
+                    value={tw.queue_expiry_seconds ?? twDefault.queue_expiry_seconds ?? 120}
+                    onChange={(e) => updateNested('twitch', 'queue_expiry_seconds', Number(e.target.value))}
+                  />
+                </FieldRow>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* コメント（画面表示と読み上げ） */}
+      <Card>
+        <CardHeader>
+          <CardTitle>OBS コメント（表示と読み上げ）</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <FieldRow label="コメントソース">
+            <div className="flex items-center gap-2">
+              <code className="flex-1 truncate rounded bg-muted px-2 py-1 text-xs font-mono">{commentsUrl}</code>
+              <Button variant="outline" size="sm" onClick={handleCopyCommentsUrl}>
+                コピー
+              </Button>
+            </div>
+          </FieldRow>
+          <ul className="list-disc pl-4 text-xs text-muted-foreground space-y-1">
+            <li>読み上げを配信に乗せるには「OBS 経由で音声を制御」を ON にしてください。</li>
+            <li>OBS でソースを非表示にすると読み上げも聞こえなくなることがあります。文字だけ消すときは下のスイッチを使ってください。</li>
+            <li>ソースは1つだけ作り、各シーンでは「既存を追加」で使い回してください。</li>
+            <li>URL をブラウザで開くと、読み上げはそちらに移ります（閉じると OBS に戻ります）。</li>
+          </ul>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="twitch-show-comments">コメントを画面に表示</Label>
+            <Switch
+              id="twitch-show-comments"
+              checked={tw.show_comments !== false}
+              onCheckedChange={(v) => updateNested('twitch', 'show_comments', v)}
+            />
+          </div>
+          <FieldRow label="コメントの並び">
+            <Select
+              value={tw.comment_start ?? twDefault.comment_start ?? 'top'}
+              onValueChange={(v) => updateNested('twitch', 'comment_start', v)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="top">上から下へ追加（Twitch と同じ）</SelectItem>
+                <SelectItem value="bottom">下から積み上げる</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
+          <SliderRow
+            label="背景の濃さ"
+            value={tw.comment_background ?? twDefault.comment_background ?? 0.65}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(v) => updateNested('twitch', 'comment_background', v)}
+          />
+          <SliderRow
+            label="コメントの文字サイズ"
+            value={tw.comment_font_size ?? twDefault.comment_font_size ?? 28}
+            min={16}
+            max={48}
+            step={1}
+            decimals={0}
+            onChange={(v) => updateNested('twitch', 'comment_font_size', v)}
+          />
+          <p className="text-xs text-muted-foreground">
+            表示サイズは OBS のブラウザソースの幅と高さで決めます（目安は幅460・高さ900）。
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void handleTestComment()}>
+            コメント表示をテスト
+          </Button>
+
+          <Separator />
+
           {/* コメント読み上げ */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -346,7 +498,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">コメント読み上げ</h4>
                   {twitchChatConnected && <Badge variant="success">チャット接続済み</Badge>}
-                  {obsTtsConnected && <Badge variant="success">OBS 読み上げ接続済み</Badge>}
+                  {obsTtsConnected && <Badge variant="success">OBS コメントソース接続済み</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   画面外の別人格ボイスで Twitch チャットを読み上げます（AI の口パク・マイク認識は止めません）。
@@ -399,7 +551,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="auto">自動（OBS 接続中は OBS / 未接続は本体）</SelectItem>
-                      <SelectItem value="obs_only">OBS 読み上げソースのみ</SelectItem>
+                      <SelectItem value="obs_only">OBS コメントソースのみ</SelectItem>
                       <SelectItem value="app_only">本体のみ（口パク無し）</SelectItem>
                     </SelectContent>
                   </Select>
@@ -414,20 +566,6 @@ export const IntegrationSection: React.FC<SectionProps> = ({
                     onChange={(val) => setTwTts('speed', val)}
                   />
                 </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 truncate rounded bg-muted px-2 py-1 text-xs font-mono">
-                    {obsTtsUrl}
-                  </code>
-                  <Button variant="outline" size="sm" onClick={handleCopyObsTtsUrl}>
-                    コピー
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  OBS ブラウザソースで「OBS 経由で音声を制御」を ON にしてください。
-                </p>
               </div>
 
               {/* テスト読み上げ（認証ガード外） */}
@@ -527,68 +665,16 @@ export const IntegrationSection: React.FC<SectionProps> = ({
             </div>
           </div>
 
-          <Separator />
-
-          {/* 詳細 — 格下げカード */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Separator className="flex-1" />
-              <span className="text-xs text-muted-foreground/60 shrink-0">詳細</span>
-              <Separator className="flex-1" />
-            </div>
-            <div className="rounded-lg bg-card/50 border border-border/50 p-4 space-y-4">
-              <FieldRow label="反応までの待ち時間">
-                <Select
-                  value={tw.response_speed || 'natural'}
-                  onValueChange={(v) => updateNested('twitch', 'response_speed', v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="instant">なし</SelectItem>
-                    <SelectItem value="fast">短め</SelectItem>
-                    <SelectItem value="natural">標準</SelectItem>
-                    <SelectItem value="slow">長め</SelectItem>
-                  </SelectContent>
-                </Select>
-              </FieldRow>
-              <div className="grid grid-cols-2 gap-4">
-                <FieldRow label="同一ユーザーのクールダウン（秒）">
-                  <Input
-                    type="number"
-                    value={tw.user_cooldown ?? twDefault.user_cooldown ?? 60}
-                    onChange={(e) => updateNested('twitch', 'user_cooldown', Number(e.target.value))}
-                  />
-                </FieldRow>
-                <FieldRow label="全体のクールダウン（秒）">
-                  <Input
-                    type="number"
-                    value={tw.global_cooldown ?? twDefault.global_cooldown ?? 30}
-                    onChange={(e) => updateNested('twitch', 'global_cooldown', Number(e.target.value))}
-                  />
-                </FieldRow>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <FieldRow label="キューの最大数">
-                  <Input
-                    type="number"
-                    value={tw.max_queue_size ?? twDefault.max_queue_size ?? 5}
-                    onChange={(e) => updateNested('twitch', 'max_queue_size', Number(e.target.value))}
-                  />
-                </FieldRow>
-                <FieldRow label="メッセージの有効期限（秒）">
-                  <Input
-                    type="number"
-                    value={tw.queue_expiry_seconds ?? twDefault.queue_expiry_seconds ?? 120}
-                    onChange={(e) => updateNested('twitch', 'queue_expiry_seconds', Number(e.target.value))}
-                  />
-                </FieldRow>
-              </div>
-            </div>
-          </div>
         </CardContent>
       </Card>
+
+      <TwitchOverlayCard
+        overlay={tw.overlay || {}}
+        defaults={twDefault.overlay || {}}
+        port={port}
+        onChange={(next) => updateNested('twitch', 'overlay', next)}
+        setStatus={setStatus}
+      />
     </div>
   );
 };

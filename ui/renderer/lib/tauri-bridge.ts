@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import type { ParceraAPI, Rect, LogEntry, OpResult, TwitchStatus, DownloadProgress } from './bridge';
+import type { LogPage } from '../../shared/types';
 import type { ParceraSettings } from '../../shared/types';
 
 function makeListener<T>(eventName: string, cb: (payload: T) => void): () => void {
@@ -16,6 +17,7 @@ export const api: ParceraAPI = {
   // Settings
   getSettings: () => invoke<ParceraSettings>('get_settings'),
   getDefaultSettings: () => invoke<ParceraSettings>('get_default_settings'),
+  restartApp: () => invoke<void>('restart_app'),
   saveSettings: (settings) => invoke<OpResult>('save_settings', { settings }),
   updateSetting: (key, value) => invoke<OpResult>('update_setting', { key, value }),
   reloadSettings: () => invoke<ParceraSettings>('reload_settings'),
@@ -57,10 +59,13 @@ export const api: ParceraAPI = {
     }
     return filePath;
   },
-  selectDirectory: (currentPath?) => invoke<string | null>('select_directory', { current_path: currentPath }),
+  selectDirectory: (currentPath?) => invoke<string | null>('select_directory', { currentPath }),
 
   // Logs
   getLogHistory: () => invoke<LogEntry[]>('get_log_history'),
+  listLogDates: () => invoke<string[]>('list_log_dates'),
+  readLogs: (date, filter, before, limit) => invoke<LogPage>('read_logs', { date, filter, before, limit }),
+  exportLogs: (date, filter) => invoke<number | null>('export_logs', { date, filter }),
   onLogMessage: (cb) => makeListener<LogEntry>('sidecar-log', cb),
 
   // Models — HTTP direct to Python backend; no Tauri commands needed
@@ -100,7 +105,9 @@ export const api: ParceraAPI = {
   twitchStartAuth: () => invoke<void>('twitch_start_auth'),
   twitchGetAuthStatus: () => invoke<boolean>('twitch_get_auth_status'),
   twitchClearAuth: () => invoke<boolean>('twitch_clear_auth'),
-  twitchTestEvent: (eventType) => invoke<OpResult>('twitch_test_event', { event_type: eventType }),
+  twitchTestEvent: (eventType) => invoke<OpResult>('twitch_test_event', { eventType }),
+  twitchTestOverlay: (key, overrides) => invoke<OpResult>('twitch_test_overlay', { key, overrides }),
+  selectOverlayAsset: (kind) => invoke<string | null>('select_overlay_asset', { kind }),
   getTwitchStatus: () => invoke<TwitchStatus>('get_twitch_status'),
   onTwitchAuthStatus: (cb) => makeListener<{ success: boolean }>('twitch-auth-status', cb),
 

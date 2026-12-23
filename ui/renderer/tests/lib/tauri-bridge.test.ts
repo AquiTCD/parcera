@@ -146,10 +146,15 @@ describe('tauriBridge', () => {
       expect(result).toBe('assets/user/base.png');
     });
 
+    it('twitchTestEvent sends camelCase argument names', async () => {
+      await api.twitchTestEvent('follow');
+      expect(mockInvoke).toHaveBeenCalledWith('twitch_test_event', { eventType: 'follow' });
+    });
+
     it('selectDirectory invokes select_directory command', async () => {
       mockInvoke.mockResolvedValue('/selected/path');
       const result = await api.selectDirectory('/current');
-      expect(mockInvoke).toHaveBeenCalledWith('select_directory', { current_path: '/current' });
+      expect(mockInvoke).toHaveBeenCalledWith('select_directory', { currentPath: '/current' });
       expect(result).toBe('/selected/path');
     });
   });

@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { listen } from '@tauri-apps/api/event';
 import type { ParceraSettings } from '../../shared/types';
 import { useSettingsState } from '../lib/hooks/useSettingsState';
+import { replaceRemovedProviders } from '../lib/legacyProviders';
 import { SidebarLayout } from './layout/SidebarLayout';
 import { SidebarNav, type NavItem } from './layout/SidebarNav';
 import { CharacterSection } from './sections/CharacterSection';
@@ -12,6 +13,8 @@ import { AdvancedSection } from './sections/AdvancedSection';
 import { DeveloperSection } from './sections/DeveloperSection';
 import { Button } from './ui/button';
 import { getDefaultsForTab } from './settings/restoreDefaults';
+import { SpeechSetupCard } from './settings/SpeechSetupCard';
+import { DEFAULT_PORT } from '../lib/comm';
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'character', label: 'キャラクター' },
@@ -41,16 +44,21 @@ export const Settings: React.FC = () => {
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    api.getSettings().then(setSettings);
+    api.getSettings().then((s) => setSettings(replaceRemovedProviders(s)));
     api.getDefaultSettings().then(setDefaultSettings);
   }, [setSettings]);
 
   useEffect(() => {
-    const unlisten = listen<boolean>('python-reload-done', (event) => {
+    // The payload says what could not be applied; it stays up until a reload that worked.
+    let failure = '';
+    const unlisten = listen<string>('python-reload-done', (event) => {
       if (event.payload) {
-        setStatus({ message: '設定を保存しました。一部の変更は再起動後に反映されます。', type: 'success' });
         if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-        statusTimerRef.current = setTimeout(() => setStatus({ message: '', type: '' }), 8000);
+        failure = `保存しましたが反映できませんでした（以前の設定で動作中）: ${event.payload}`;
+        setStatus({ message: failure, type: 'error' });
+      } else {
+        const stale = failure;
+        setStatus((shown) => (shown.message === stale ? { message: '', type: '' } : shown));
       }
     });
     return () => {
@@ -99,7 +107,7 @@ export const Settings: React.FC = () => {
       }
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
       setStatus({ message: '設定を保存しました！', type: 'success' });
-      // python-reload-done event (via useEffect) will update this if restart is needed
+      // python-reload-done event (via useEffect) will replace this if applying fails
       statusTimerRef.current = setTimeout(() => setStatus({ message: '', type: '' }), 3000);
     } catch (e) {
       setStatus({ message: '保存エラー: ' + String(e), type: 'error' });
@@ -151,6 +159,8 @@ export const Settings: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
+      <SpeechSetupCard port={settings.app?.port || DEFAULT_PORT} />
+
       {/* Main content with sidebar */}
       <div className="flex-1 overflow-hidden">
         <SidebarLayout

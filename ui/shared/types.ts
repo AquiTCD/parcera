@@ -11,6 +11,7 @@
 export interface ParceraSettings {
   verbose?: boolean;
   profile_mode?: boolean;
+  log_retention_days?: number;
   simple_log?: boolean;                  // If true, only chat logs are shown in terminal
   log_level?: string;                    // "DEBUG" | "INFO" | "WARNING" | "ERROR"
   merge_request_threshold?: number;      // Seconds to merge consecutive requests
@@ -54,7 +55,32 @@ export interface TwitchTTSSettings {
   max_queue_size?: number;
 }
 
+export type TwitchOverlayEventKey =
+  | 'follow' | 'subscribe' | 'resubscribe' | 'gift' | 'raid' | 'bits' | 'first_in_stream' | 'first_ever';
+
+export interface TwitchOverlayEventSettings {
+  enabled?: boolean;
+  message?: string;
+  image?: string;
+  /** Preset name, "none", or a path to an mp3 / wav file. */
+  sound?: string;
+  transition?: 'fade' | 'pop' | 'slide_up' | 'slide_down';
+}
+
+export interface TwitchOverlaySettings {
+  volume?: number;
+  duration_seconds?: number;
+  /** Message height in the source: 0 top, 100 bottom. */
+  text_position?: number;
+  text_color?: string;
+  /** Share of the source's shorter side, in percent. */
+  text_size?: number;
+  events?: Partial<Record<TwitchOverlayEventKey, TwitchOverlayEventSettings>>;
+}
+
 export interface TwitchSettings {
+  overlay?: TwitchOverlaySettings;
+  react_to_bits?: boolean;
   enabled?: boolean;
   client_id?: string;
   client_secret?: string;
@@ -63,6 +89,10 @@ export interface TwitchSettings {
   ng_words?: string[];
   ignored_users?: string[];
   response_speed?: string;
+  show_comments?: boolean;
+  comment_background?: number;
+  comment_font_size?: number;
+  comment_start?: 'top' | 'bottom';
   react_to_raid?: boolean;
   react_to_follow?: boolean;
   react_to_subscribe?: boolean;
@@ -110,11 +140,9 @@ export interface STTFallbackSettings {
   provider?: string;
   cooldown_seconds?: number;
   providers?: {
-    faster_whisper?: STTProviderConfig;
     speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;
-    moonshine?: STTProviderConfig;
     [key: string]: STTProviderConfig | undefined;
   };
 }
@@ -124,7 +152,6 @@ export interface STTSettings {
   ignore_sentences?: string[];           // Phrases to ignore after STT
   dictionary?: STTDictionarySettings;    // New field for Whisper tuning
   providers?: {
-    faster_whisper?: STTProviderConfig;
     speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;
@@ -202,6 +229,8 @@ export interface VADSettings {
   silence_duration_threshold?: number;
   max_duration?: number;
   start_muted?: boolean;
+  engine?: 'energy' | 'silero';
+  shadow_silero?: boolean;
 }
 
 export interface AppSettings {
@@ -209,7 +238,6 @@ export interface AppSettings {
   frontend_port?: number;
   ai_audio_sample_rate?: number;
   ai_playback_sample_rate?: number;
-  gpu_acceleration?: boolean;
   mic_device_id?: string;            // Selected microphone device ID
   windows?: Record<string, WindowConfig>;
 }
@@ -284,10 +312,26 @@ export type ServerMessage =
   | { type: 'twitch_tts_play'; utterance_id: string; audio_data: string; text?: string };
 
 /** Log message from the Python sidecar process */
-export interface SidecarLogMessage {
-  source: 'stdout' | 'stderr';
-  text: string;
-  timestamp: string;
+/** One line of the app log, as written by src-tauri/src/logging.rs. */
+export interface LogRecord {
+  ts: string;
+  level: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+  cat: 'lifecycle' | 'conversation' | 'trace' | 'integration' | 'config' | 'external';
+  src: string;
+  uid?: string;
+  msg: string;
+  data?: Record<string, unknown>;
+}
+
+export interface LogFilter {
+  preset: 'review' | 'investigate' | 'all';
+  warnings_only: boolean;
+  category: string | null;
+}
+
+export interface LogPage {
+  records: LogRecord[];
+  next_before: number | null;
 }
 
 export interface ModelDownloadProgress {

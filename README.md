@@ -3,7 +3,7 @@
 **Parcera** は、AIアバターとリアルタイムで会話できるデスクトップアプリです。
 マイクから声を認識し、LLMが生成した応答をアバターが音声合成（TTS）で返します。OBSでキャプチャして配信に使えます。
 
-macOS・Windows対応。
+Apple Silicon Mac 専用。
 
 ---
 
@@ -11,9 +11,9 @@ macOS・Windows対応。
 
 ### 音声処理パイプライン
 
-- **STT（音声認識）**: Moonshine（デフォルト・ローカル）/ Faster-Whisper / Google Cloud / Azure
+- **STT（音声認識）**: speech.cpp（デフォルト・ローカル）/ Google Cloud / Azure
 - **LLM（応答生成）**: Google Gemini / OpenAI / ローカルLLM（macOS・MLX）
-- **TTS（音声合成）**: AivisSpeech（推奨）/ VOICEVOX / Google Cloud TTS
+- **TTS（音声合成）**: speech.cpp（デフォルト・ローカル）/ AivisSpeech / VOICEVOX / Google Cloud TTS
 
 ### アバター
 
@@ -37,10 +37,7 @@ macOS・Windows対応。
 
 ## 対応OS
 
-| OS | 対応状況 | 備考 |
-|---|---|---|
-| macOS | ✅ フル対応 | Apple Silicon / Intel |
-| Windows | ✅ 対応 | ローカルLLM（MLX）は非対応 |
+**Apple Silicon の Mac のみ**対応しています。Intel Mac と Windows 向けの配布はありません。
 
 ---
 
@@ -48,17 +45,7 @@ macOS・Windows対応。
 
 [Releases](https://github.com/AquiTCD/parcera/releases) から最新版をダウンロードしてインストールしてください。
 
-| プラットフォーム | ファイル |
-|---|---|
-| macOS | `.dmg` |
-| Windows | `.msi` または `.exe` |
-
-### Windows で「Windows によって PC が保護されました」と表示される場合
-
-インストーラーにコード署名がないため、SmartScreen の警告が表示されます。
-
-1. ダイアログの **「詳細情報」** をクリック
-2. **「実行」** をクリック
+ダウンロードするファイルは `.dmg` です。
 
 ### macOS で「壊れているため開けません」と表示される場合
 
@@ -83,14 +70,14 @@ xattr -cr /Applications/Parcera.app
 
 ## 必要なもの
 
-### TTS エンジン（いずれか必須）
+### 音声エンジン
 
-アプリ起動前に、以下のいずれかをインストールして起動しておいてください。
+標準の speech.cpp（音声認識と音声合成をどちらもローカルで実行）は、事前の準備が不要です。初回起動時に設定画面が開くので、「ダウンロードして起動」を押すと本体とモデルが入ります（モデルは合計 2 GB 以上）。
 
-- **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech)**（推奨）— VOICEVOX互換、高品質な日本語TTS
-- **[VOICEVOX](https://voicevox.hiroshiba.jp/)**
+ほかのエンジンを使う場合は次のとおりです。
 
-Google Cloud TTS を使う場合は、アプリ内の詳細設定でAPIキーを設定することでエンジン不要で利用できます。
+- **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech)**: 別途インストールしてください
+- **Google Cloud TTS**: 詳細設定で API キーを設定します（エンジンのインストールは不要）
 
 ### LLM APIキー（いずれか）
 

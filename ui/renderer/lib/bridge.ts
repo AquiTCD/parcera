@@ -1,13 +1,14 @@
-import type { ParceraSettings } from '../../shared/types';
+import type { ParceraSettings, LogRecord, LogFilter, LogPage } from '../../shared/types';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
-export type LogEntry = { source: 'stdout' | 'stderr'; text: string; timestamp: string };
+export type LogEntry = LogRecord;
 
 export type TwitchStatus = {
   initialized: boolean;
   user?: { display_name: string; login: string };
   session_id?: string;
+  missing_subscriptions?: string[];
 };
 
 export type OpResult = { success: boolean; error?: string; restart_required?: boolean };
@@ -31,6 +32,7 @@ export interface ParceraAPI {
   // Settings
   getSettings(): Promise<ParceraSettings>;
   getDefaultSettings(): Promise<ParceraSettings>;
+  restartApp(): Promise<void>;
   saveSettings(settings: ParceraSettings): Promise<OpResult>;
   updateSetting(key: string, value: unknown): Promise<OpResult>;
   reloadSettings(): Promise<ParceraSettings>;
@@ -52,6 +54,10 @@ export interface ParceraAPI {
 
   // Logs
   getLogHistory(): Promise<LogEntry[]>;
+  listLogDates(): Promise<string[]>;
+  readLogs(date: string, filter: LogFilter, before: number | null, limit: number): Promise<LogPage>;
+  /** Number of records written, or null if the save dialog was cancelled. */
+  exportLogs(date: string, filter: LogFilter): Promise<number | null>;
   onLogMessage(cb: (log: LogEntry) => void): () => void;
 
   // Models (HTTP direct calls to Python backend)
@@ -64,6 +70,8 @@ export interface ParceraAPI {
   twitchGetAuthStatus(): Promise<boolean>;
   twitchClearAuth(): Promise<boolean>;
   twitchTestEvent(eventType: string): Promise<OpResult>;
+  twitchTestOverlay(key: string, overrides?: Record<string, unknown>): Promise<OpResult>;
+  selectOverlayAsset(kind: 'image' | 'sound'): Promise<string | null>;
   getTwitchStatus(): Promise<TwitchStatus>;
   onTwitchAuthStatus(cb: (status: { success: boolean }) => void): () => void;
 

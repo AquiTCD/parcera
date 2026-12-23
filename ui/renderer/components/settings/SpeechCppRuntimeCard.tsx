@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
+import { installSpeechModel, startSpeechEngine } from '../../lib/speechInstall';
 import type { ParceraSettings } from '../../../shared/types';
 
 interface SpeechModelStatus {
@@ -124,30 +125,10 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
     setErrorMsg(null);
 
     try {
-      const res = await fetch(
-        buildServerUrl(port, `/speech/install?model=${encodeURIComponent(model)}`),
-        { signal: controller.signal },
-      );
-      if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let completed = false;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
-
-        for (const raw of events) {
-          const line = raw.split('\n').find((l) => l.startsWith('data: '));
-          if (!line) continue;
-          const payload = JSON.parse(line.slice(6));
+      await installSpeechModel(
+        port,
+        model,
+        (payload) => {
           if (typeof payload.progress === 'number' && payload.progress >= 0) {
             setProgressPct(payload.progress);
           }
@@ -155,23 +136,18 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
             setProgressLabel(payload.message || 'speech バイナリをダウンロード中...');
           } else if (payload.step === 'model') {
             setProgressLabel(payload.message || `${model} をダウンロード中...`);
-          } else if (payload.status === 'complete') {
-            completed = true;
-          } else if (payload.status === 'error') {
-            throw new Error(payload.error || 'ダウンロードに失敗しました');
           }
-        }
-      }
+        },
+        controller.signal,
+      );
 
-      if (completed) {
-        if (autoStart) {
-          setProgressLabel('エンジンを起動中...');
-          await fetch(buildServerUrl(port, startEndpoint), { method: 'POST' }).catch(() => {});
-        }
-        setStatus?.({ message: `${title} のセットアップが完了しました`, type: 'success' });
-        await fetchStatus();
-        onReady?.();
+      if (autoStart) {
+        setProgressLabel('エンジンを起動中...');
+        await startSpeechEngine(port, startEndpoint.includes('stt') ? 'stt' : 'tts');
       }
+      setStatus?.({ message: `${title} のセットアップが完了しました`, type: 'success' });
+      await fetchStatus();
+      onReady?.();
     } catch (e: any) {
       if (e?.name !== 'AbortError') {
         const msg = e?.message || 'ダウンロードに失敗しました';

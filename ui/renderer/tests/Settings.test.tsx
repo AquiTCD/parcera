@@ -20,6 +20,8 @@ vi.mock('@/lib/api', () => ({
     selectDirectory: vi.fn(),
     resolveLocalPath: vi.fn((p: string) => `file://${p}`),
     getLogHistory: vi.fn().mockResolvedValue([]),
+    listLogDates: vi.fn().mockResolvedValue([]),
+    readLogs: vi.fn().mockResolvedValue({ records: [], next_before: null }),
     onLogMessage: vi.fn(() => vi.fn()),
     checkModelCached: vi.fn().mockResolvedValue(false),
     downloadModel: vi.fn(() => vi.fn()),
@@ -68,7 +70,7 @@ const dummySettings = {
     providers: { aivisspeech: { api_url: 'http://127.0.0.1:10101' }, voicevox: {}, google: {} },
   },
   vad: { volume_db_threshold: -20, silence_duration_threshold: 0.8, max_duration: 30, start_muted: false },
-  app: { port: 8676, windows: { user: {}, ai: {} }, ai_audio_sample_rate: 16000, gpu_acceleration: true },
+  app: { port: 8676, windows: { user: {}, ai: {} }, ai_audio_sample_rate: 16000 },
   twitch: { enabled: false },
   knowledge: '',
 };

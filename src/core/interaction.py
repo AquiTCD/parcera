@@ -2,6 +2,7 @@ import logging
 import time
 from core.chat_logger import chat_logger
 from core.filters import ResponseWeightFilter
+from core.ignore import IgnoreReason, log_ignored
 from core.constants import TWITCH_SESSION_ID
 
 logger = logging.getLogger(__name__)
@@ -34,12 +35,12 @@ class InteractionController:
 
         # Check if AI is occupied with high-priority Twitch response or Training
         if self.avatar.is_busy(source="twitch"):
-            logger.info(f"Dropping user input because AI is busy with Twitch: {text}")
+            log_ignored(IgnoreReason.AI_BUSY_TWITCH, text)
             self.avatar.set_busy(session_id, False)
             return False
 
         if self.avatar.is_busy(source="training"):
-            logger.info(f"Dropping user input because AI is busy with Training: {text}")
+            log_ignored(IgnoreReason.AI_BUSY_TRAINING, text)
             self.avatar.set_busy(session_id, False)
             return False
 
@@ -60,7 +61,9 @@ class InteractionController:
         dynamic_threshold = max(0.5, min(1.5, 0.5 + (weight * 0.05)))
 
         if hasattr(self.avatar, "aiavatar_server"):
-            self.avatar.aiavatar_server.merge_request_threshold = dynamic_threshold
+            sts = getattr(self.avatar.aiavatar_server, "sts", None)
+            if sts is not None:
+                sts.merge_request_threshold = dynamic_threshold
 
             # Send 'thinking' signal to WebSocket clients
             if send_thinking and session_id in self.avatar.aiavatar_server.websockets:

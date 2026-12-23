@@ -1,32 +1,62 @@
-use crate::types::LogEntry;
-use crate::AppState;
-use tauri::State;
+use crate::log_query::{self, LogFilter, LogPage};
+use crate::logging::{sink, LogRecord};
+use std::path::PathBuf;
+use tauri_plugin_dialog::DialogExt;
 
-#[tauri::command]
-pub async fn get_log_history(state: State<'_, AppState>) -> Result<Vec<LogEntry>, String> {
-    Ok(state.log_manager.get_all())
+fn log_dir() -> Result<PathBuf, String> {
+    sink().dir().ok_or_else(|| "ログの保存先がまだ準備できていません".to_string())
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::types::{LogEntry, LogManager};
+/// File reads run off the async runtime: a day's log can be large.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
 
-    #[test]
-    fn get_log_history_returns_all_entries() {
-        let mgr = LogManager::new();
-        mgr.add("stdout", "first");
-        mgr.add("stderr", "second");
-        let logs = mgr.get_all();
-        assert_eq!(logs.len(), 2);
-        assert_eq!(logs[0].text, "first");
-        assert_eq!(logs[1].text, "second");
-    }
+#[tauri::command]
+pub async fn get_log_history() -> Result<Vec<LogRecord>, String> {
+    Ok(sink().history())
+}
 
-    #[test]
-    fn log_entry_source_roundtrip() {
-        let e = LogEntry::new("stdout", "test");
-        let json = serde_json::to_value(&e).unwrap();
-        assert_eq!(json["source"], "stdout");
-        assert_eq!(json["text"], "test");
-    }
+#[tauri::command]
+pub async fn list_log_dates() -> Result<Vec<String>, String> {
+    let dir = log_dir()?;
+    blocking(move || Ok(log_query::dates(&dir))).await
+}
+
+#[tauri::command]
+pub async fn read_logs(
+    date: String,
+    filter: LogFilter,
+    before: Option<usize>,
+    limit: usize,
+) -> Result<LogPage, String> {
+    let dir = log_dir()?;
+    blocking(move || log_query::read(&dir, &date, &filter, before, limit)).await
+}
+
+/// Saves the matching records where the user chooses. None if they cancelled.
+#[tauri::command]
+pub async fn export_logs(
+    app_handle: tauri::AppHandle,
+    date: String,
+    filter: LogFilter,
+) -> Result<Option<usize>, String> {
+    let dir = log_dir()?;
+    let dialog = app_handle
+        .dialog()
+        .file()
+        .set_file_name(format!("parcera-log-{date}.jsonl"));
+    let Some(target) = tokio::task::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    let target = target.into_path().map_err(|e| e.to_string())?;
+    blocking(move || log_query::export(&dir, &date, &filter, &target).map(Some)).await
 }

@@ -1,11 +1,18 @@
 import asyncio
 import logging
 import re
+import uuid
 from aiavatar.sts.models import STSRequest
 from core.constants import TWITCH_SESSION_ID
 from core.chat_logger import chat_logger
+from core.ignore import IgnoreReason, log_ignored
+from core.logsetup import current_uid
+from core.playback_coordinator import AI_TURN_TIMEOUT_SEC
 
 logger = logging.getLogger(__name__)
+
+STREAM_POLL_SECONDS = 60.0
+
 
 class TwitchService:
     CLEAN_TEXT_RE = re.compile(r"[^\w\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]")
@@ -20,6 +27,8 @@ class TwitchService:
         self.queue = asyncio.Queue()
         self.last_user_response_times: dict[str, float] = {}
         self.last_global_response_time: float = 0.0
+        self._stream_poller: asyncio.Task | None = None
+        self._sync_lock = asyncio.Lock()
 
     def _calculate_wait_time(self, text: str) -> float:
         twitch_cfg = self.server.config.get("twitch", {})
@@ -40,7 +49,7 @@ class TwitchService:
         weight = sum(2 if "\u4e00" <= c <= "\u9fff" else 1 for c in clean_text)
         return base + (weight * spw)
 
-    async def should_process(self, user_name: str) -> bool:
+    async def should_process(self, user_name: str, text: str = "") -> bool:
         now = asyncio.get_event_loop().time()
         twitch_cfg = self.server.config.get("twitch", {})
         
@@ -48,24 +57,24 @@ class TwitchService:
         user_cd = float(twitch_cfg.get("user_cooldown", self.USER_COOLDOWN_DEFAULT))
         last_user_time = self.last_user_response_times.get(user_name.lower(), 0.0)
         if now - last_user_time < user_cd:
-            logger.debug(f"Twitch: User {user_name} is on cooldown.")
+            log_ignored(IgnoreReason.USER_COOLDOWN, text, source="twitch", user=user_name)
             return False
             
         # Global cooldown 
         global_cd = float(twitch_cfg.get("global_cooldown", self.GLOBAL_COOLDOWN_DEFAULT))
         if now - self.last_global_response_time < global_cd:
-            logger.debug(f"Twitch: Global response cooldown active.")
+            log_ignored(IgnoreReason.GLOBAL_COOLDOWN, text, source="twitch", user=user_name)
             return False
             
         # Check if AI is busy with Training
         if self.server.is_busy(source="training"):
-            logger.debug(f"Twitch: Muted because AI is busy with Training.")
+            log_ignored(IgnoreReason.AI_BUSY_TRAINING, text, source="twitch", user=user_name)
             return False
             
         return True
 
     async def enqueue(self, user_name: str, text: str, event_type: str = "chat"):
-        if not await self.should_process(user_name):
+        if not await self.should_process(user_name, text):
             return
 
         twitch_cfg = self.server.config.get("twitch", {})
@@ -74,9 +83,9 @@ class TwitchService:
         # If queue is full, discard the oldest
         if self.queue.qsize() >= max_q:
             try:
-                self.queue.get_nowait()
+                oldest_user, oldest_text, *_ = self.queue.get_nowait()
                 self.queue.task_done()
-                logger.debug("Twitch Queue: Discarded oldest message (Max size reached)")
+                log_ignored(IgnoreReason.QUEUE_FULL, oldest_text, source="twitch", user=oldest_user)
             except asyncio.QueueEmpty:
                 pass
 
@@ -89,6 +98,7 @@ class TwitchService:
         while True:
             try:
                 user_name, text, event_type, timestamp = await self.queue.get()
+                current_uid.set(uuid.uuid4().hex[:12])  # one id per queued event
                 now = asyncio.get_event_loop().time()
                 
                 twitch_cfg = self.server.config.get("twitch", {})
@@ -96,7 +106,7 @@ class TwitchService:
 
                 # Check expiry
                 if now - timestamp > expiry:
-                    logger.info(f"Twitch Queue: Discarding expired message from <{user_name}>")
+                    log_ignored(IgnoreReason.EXPIRED, text, source="twitch", user=user_name)
                     self.queue.task_done()
                     continue
 
@@ -128,6 +138,20 @@ class TwitchService:
             if ws:
                 await ws.send_json({"session_id": TWITCH_SESSION_ID, **kwargs})
 
+    async def _on_final(self, response):
+        """The controller logs the reply; do it here only when there is none."""
+        controller = getattr(self.server, "controller", None)
+        if controller is None:
+            chat_logger.log_ai(response.text)
+            return
+        from dataclasses import dataclass
+
+        @dataclass
+        class MockResp:
+            session_id: str
+
+        await controller.on_response(MockResp(TWITCH_SESSION_ID), response)
+
     async def _invoke_response(self, user_name: str, text: str, event_type: str = "chat", audio_delay: float = 0.0, is_delayed: bool = False):
         context_prefix = f"[Twitch {event_type.capitalize()}]"
         full_text = f"{context_prefix} {user_name}: {text}"
@@ -149,6 +173,7 @@ class TwitchService:
             use_coord = getattr(coord, "_is_playback_coordinator", False) is True
             ticket = coord.reserve("ai") if use_coord else None
             utterance_id = ticket.utterance_id if ticket is not None else None
+            logger.debug(f"Playback ticket {utterance_id}")
 
             try:
                 # 2. Trigger thinking signal via helper
@@ -164,10 +189,16 @@ class TwitchService:
 
                 chunks_to_send = []
                 if use_coord and ticket is not None:
-                    async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
-                        chunks_to_send.append(r)
-                        if r.audio_data:
-                            coord.add_audio_duration(ticket, r.audio_data)
+                    try:
+                        async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
+                            async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
+                                chunks_to_send.append(r)
+                                if r.audio_data:
+                                    coord.add_audio_duration(ticket, r.audio_data)
+                    except TimeoutError:
+                        # "thinking" is already on screen and needs an end.
+                        await self._send_ui_signal(type="error", utterance_id=utterance_id)
+                        raise
 
                     if not await coord.wait_turn(ticket):
                         return
@@ -184,12 +215,7 @@ class TwitchService:
                             msg["audio_data"] = base64.b64encode(r.audio_data).decode()
                         await self._send_ui_signal(**msg)
                         if r.type == "final":
-                            chat_logger.log_ai(r.text)
-                            if hasattr(self.server, "controller"):
-                                from dataclasses import dataclass
-                                @dataclass
-                                class MockResp: session_id: str
-                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+                            await self._on_final(r)
 
                     if ack_ids:
                         await coord.wait_playback_done(ticket)
@@ -202,21 +228,66 @@ class TwitchService:
 
                         # 4. Log AI response when final
                         if r.type == "final":
-                            chat_logger.log_ai(r.text)
-                            if hasattr(self.server, "controller"):
-                                from dataclasses import dataclass
-                                @dataclass
-                                class MockResp: session_id: str
-                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+                            await self._on_final(r)
             finally:
                 if use_coord and ticket is not None:
                     coord.finish_ticket(ticket)
         except Exception as e:
-            logger.error(f"Error invoking AI from Twitch: {e}")
+            logger.error(f"Error invoking AI from Twitch: {e!r}")
             self.server.set_busy(TWITCH_SESSION_ID, False)
+
+    def _start_stream_poller(self):
+        if self._stream_poller is None or self._stream_poller.done():
+            self._stream_poller = asyncio.create_task(self._poll_stream())
+
+    def _stop_stream_poller(self):
+        if self._stream_poller is not None:
+            self._stream_poller.cancel()
+            self._stream_poller = None
+
+    async def _poll_stream(self):
+        """Track the live stream; stream.online alone can be missed."""
+        while True:
+            try:
+                client = getattr(self.server, "twitch_client", None)
+                overlay = getattr(self.server, "twitch_overlay_service", None)
+                if client is not None and overlay is not None:
+                    overlay.set_stream(await client.get_stream_id())
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.debug(f"Twitch: Could not check the stream state: {e}")
+            await asyncio.sleep(STREAM_POLL_SECONDS)
+
+    def _should_react(self, event_type: str) -> bool:
+        """Whether the AI should respond to this event (react_to_* toggles)."""
+        twitch_cfg = self.server.config.settings.get("twitch", {})
+        toggle = "subscribe" if event_type in ("resubscribe", "gift") else event_type
+        return twitch_cfg.get(f"react_to_{toggle}", True) is not False
+
+    @staticmethod
+    def _event_detail(event_type: str, data: dict) -> str:
+        """Text describing an event to the AI; empty for unknown events."""
+        details = {
+            "raid": f"Raid: {data.get('viewers')} viewers",
+            "subscribe": f"Subscription: Tier {data.get('tier')}",
+            "follow": "Follow",
+            "resubscribe": f"Resubscription: {data.get('months')} months",
+            "gift": f"Gifted {data.get('count')} subscriptions",
+            "bits": f"Cheered {data.get('count')} bits",
+        }
+        detail = details.get(event_type, "")
+        if detail and data.get("message"):
+            detail += f". Message: {data['message']}"
+        return detail
 
     async def sync_client(self):
         """Synchronize twitch client state with current config."""
+        # Saves arrive back to back; each pass must see the latest settings.
+        async with self._sync_lock:
+            await self._sync_client()
+
+    async def _sync_client(self):
         if not hasattr(self.server, "twitch_client") or self.server.twitch_client is None:
             return
 
@@ -229,6 +300,7 @@ class TwitchService:
         )
 
         enabled = settings.get("enabled", False)
+        self.server.twitch_client.react_to_bits = self._should_react("bits")
 
         async def chat_callback(user_name, text):
             await self.enqueue(user_name, text, event_type="chat")
@@ -238,34 +310,55 @@ class TwitchService:
             if tts_service is not None and hasattr(tts_service, "enqueue_comment"):
                 await tts_service.enqueue_comment(user_name, text, emotes=emotes)
 
-        async def event_callback(event_type, data):
-            user_name = data.get("user_name", "Unknown")
-            detail = ""
-            if event_type == "raid":
-                detail = f"Raid: {data.get('viewers')} viewers"
-            elif event_type == "subscribe":
-                detail = f"Subscription: Tier {data.get('tier')}"
-            elif event_type == "follow":
-                detail = "Follow"
+        async def comment_callback(comment):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.broadcast_comment(comment["display_name"], comment["text"])
+                overlay.spawn_first_comment(comment)
 
-            await self.enqueue(user_name, detail, event_type=event_type)
+        async def stream_online_callback(stream_id):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.set_stream(stream_id)
+
+        async def event_callback(event_type, data):
+            overlay = getattr(self.server, "twitch_overlay_service", None)
+            if overlay is not None:
+                overlay.show_event(event_type, {
+                    "name": data.get("user_name"),
+                    "viewers": data.get("viewers"),
+                    "months": data.get("months"),
+                    "count": data.get("count"),
+                })
+
+            user_name = data.get("user_name", "Unknown")
+            detail = self._event_detail(event_type, data)
+            if detail and self._should_react(event_type):
+                await self.enqueue(user_name, detail, event_type=event_type)
+            elif detail:
+                log_ignored(IgnoreReason.REACT_DISABLED, detail, source="twitch_event", user=user_name)
 
         if enabled:
+            self.server.twitch_client.on_stream_online_callback = stream_online_callback
             if not self.server.twitch_client.is_chat_started:
                 await self.server.twitch_client.start_chat(
                     on_message=chat_callback,
                     on_tts_message=tts_chat_callback,
+                    on_comment=comment_callback,
                 )
             else:
                 self.server.twitch_client.on_message_callback = chat_callback
                 self.server.twitch_client.on_tts_message_callback = tts_chat_callback
+                self.server.twitch_client.on_comment_callback = comment_callback
 
             if not self.server.twitch_client.is_eventsub_started:
                 await self.server.twitch_client.start_eventsub(on_event=event_callback)
             else:
                 self.server.twitch_client.on_event_callback = event_callback
+            self._start_stream_poller()
         else:
+            self._stop_stream_poller()
             if self.server.twitch_client.is_chat_started:
                 await self.server.twitch_client.stop_chat()
-            if self.server.twitch_client.is_eventsub_started:
-                await self.server.twitch_client.stop_eventsub()
+            # Unconditional: subscriptions may still be in progress.
+            await self.server.twitch_client.stop_eventsub()

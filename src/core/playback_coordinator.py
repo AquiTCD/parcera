@@ -14,6 +14,9 @@ import wave
 logger = logging.getLogger(__name__)
 
 PlaybackKind = Literal["ai", "tts"]
+# Longest a reply may take to generate. A stalled request would otherwise hold its
+# slot forever, blocking all playback and keeping the microphone closed.
+AI_TURN_TIMEOUT_SEC = 90
 
 
 def calculate_wav_duration_seconds(wav_bytes: bytes, default_sec: float = 5.0) -> float:
@@ -50,6 +53,7 @@ class PlaybackTicket:
     active: bool = False
     cancelled: bool = False
     finished: bool = False
+    dropped: bool = False  # pushed out of a full queue
 
 
 class PlaybackCoordinator:
@@ -77,6 +81,13 @@ class PlaybackCoordinator:
     @property
     def is_playing(self) -> bool:
         return bool(self._queue)
+
+    def ai_occupied(self) -> bool:
+        """An AI answer is being made or played. Comment read-aloud does not count.
+
+        Safe to call from the audio thread.
+        """
+        return any(t.kind == "ai" for t in list(self._queue))
 
     def count_pending_tts(self) -> int:
         return sum(1 for t in self._queue if not t.active and t.kind == "tts" and not t.cancelled)
@@ -111,6 +122,7 @@ class PlaybackCoordinator:
                 if dropped is None:
                     break
                 dropped.cancelled = True
+                dropped.dropped = True
                 dropped.finished = True
                 dropped.ready_event.set()
                 dropped.done_event.set()

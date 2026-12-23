@@ -7,11 +7,14 @@ Define a resource-efficient, "First-Wins" interaction model for the Parcera AI t
 
 ### 2.1 "First-Wins" Busy Strategy (The Shield)
 - **Early Exit**: If the AI is currently `Busy`, incoming voice data must be discarded **before** it reaches the STT component.
-- **Resource Protection**: No transcription or logging occurs for busy-discarded speech. The user is expected to observe the AI's current activity (speaking or thinking).
+- **Resource Protection**: No transcription occurs for busy-discarded speech, and only the fact that something was discarded is logged. The user is expected to observe the AI's current activity (speaking or thinking).
 - **Busy States**:
   - Transcription in progress.
   - LLM "Thinking" (Prompt processing).
   - TTS Generation and Playback.
+  - An AI reply waiting its turn behind queued comment read-aloud (one answer at a time).
+- **Not Busy**: Comment read-aloud on its own. The streamer keeps talking over it.
+- **Limit**: A reply that takes more than 90 seconds to generate is abandoned.
 
 ### 2.2 Immediate Flagging & Fast Release
 - **Immediate Busy**: Mark as `Busy` at the very entry point of speech submission.

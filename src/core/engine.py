@@ -1,17 +1,55 @@
 import asyncio
 import os
+import re
 import signal
 import subprocess
-from typing import Dict, List, Optional, Set
+from collections import deque
+from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 import httpx
 import logging
 
 logger = logging.getLogger(__name__)
+output_logger = logging.getLogger(f"{__name__}.output")
 
 # Engines such as AivisSpeech 1.3.0 take ~30s on first launch (model/BERT cache warm-up).
 START_TIMEOUT_SEC = 60
 STOP_TIMEOUT_SEC = 5
+
+# A progress bar that has not reached 100% yet.
+_UNFINISHED_PROGRESS = re.compile(r"(?<!\d)\d{1,2}%\s*\|")
+
+
+async def _drain(stream, tail: deque) -> None:
+    """Log an engine's output line by line, keeping the last lines in `tail`."""
+    if stream is None:
+        return
+    pending = b""
+    while True:
+        chunk = await stream.read(4096)
+        # Progress bars end lines with a bare carriage return.
+        *parts, pending = re.split(rb"([\r\n])", pending + chunk)
+        lines = list(zip(parts[::2], parts[1::2]))
+        if not chunk:
+            lines.append((pending, b""))
+        for raw, end in lines:
+            line = raw.decode("utf-8", errors="replace").strip()
+            # Only a redrawn bar is noise. A line that ends for real may carry an
+            # error printed onto the bar, so it is kept whole.
+            if line and not (end == b"\r" and _UNFINISHED_PROGRESS.search(line)):
+                tail.append(line)
+                output_logger.debug(line)
+        if not chunk:
+            return
+
+
+# Where each local TTS listens unless `api_url` says otherwise; the client and
+# the engine manager have to agree.
+DEFAULT_TTS_URLS = {
+    "speech_cpp": "http://127.0.0.1:18080",
+    "voicevox": "http://127.0.0.1:50021",
+    "aivisspeech": "http://127.0.0.1:10101",
+}
 
 
 def resolve_engine_path(engine_path):
@@ -30,8 +68,7 @@ def build_tts_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
     engine_path = resolve_engine_path(provider_cfg.get("engine_path"))
     if not engine_path:
         return None
-    default_url = "http://127.0.0.1:18080" if provider == "speech_cpp" else "http://127.0.0.1:10101"
-    api_url = provider_cfg.get("api_url", default_url)
+    api_url = provider_cfg.get("api_url", DEFAULT_TTS_URLS.get(provider, DEFAULT_TTS_URLS["aivisspeech"]))
     health_path = get_tts_health_path(provider, provider_cfg)
     raw_args = provider_cfg.get("args")
     args = [str(a) for a in raw_args] if isinstance(raw_args, list) else None
@@ -65,6 +102,7 @@ def build_tts_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
         health_path=health_path,
         args=args,
         env=env,
+        replace_leftover=provider == "speech_cpp",
     )
 
 
@@ -98,6 +136,7 @@ def build_stt_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
         health_path=health_path,
         args=args,
         env=env,
+        replace_leftover=True,
     )
 
 
@@ -109,7 +148,11 @@ class TTSEngineManager:
         health_path: str = "/version",
         args: Optional[List[str]] = None,
         env: Optional[Dict[str, str]] = None,
+        replace_leftover: bool = False,
     ):
+        # Set for engines only Parcera runs: a server left over from an earlier run
+        # would otherwise be adopted and never stopped.
+        self.replace_leftover = replace_leftover
         self.engine_path = resolve_engine_path(engine_path)
         self.api_url = api_url.rstrip("/")
         self.health_path = health_path if health_path.startswith("/") else f"/{health_path}"
@@ -138,11 +181,11 @@ class TTSEngineManager:
         except Exception:
             return None
 
-    async def _evict_port_occupant(self) -> None:
+    def _listener_pids(self) -> List[int]:
         parsed = urlparse(self.api_url)
         port = parsed.port
         if not port or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
-            return
+            return []
         try:
             out = subprocess.check_output(
                 ["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
@@ -150,8 +193,34 @@ class TTSEngineManager:
                 stderr=subprocess.DEVNULL,
             ).strip()
         except Exception:
-            return
-        pids = [int(p) for p in out.splitlines() if p.strip().isdigit()]
+            return []
+        return [int(p) for p in out.splitlines() if p.strip().isdigit()]
+
+    def _listeners(self) -> List[Tuple[int, str]]:
+        listeners = []
+        for pid in self._listener_pids():
+            try:
+                command = subprocess.check_output(
+                    ["ps", "-o", "command=", "-p", str(pid)],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                ).strip()
+            except Exception:
+                continue
+            listeners.append((pid, command))
+        return listeners
+
+    def _leftover_pids(self) -> List[int]:
+        if not self.replace_leftover or not self.engine_path:
+            return []
+        if self.process is not None and self.process.returncode is None:
+            return []
+        return [pid for pid, command in self._listeners() if command.startswith(f"{self.engine_path} ")]
+
+    async def _evict_port_occupant(self, pids: Optional[List[int]] = None) -> None:
+        """Stop the given processes, or every listener on our port."""
+        port = urlparse(self.api_url).port
+        pids = pids if pids is not None else self._listener_pids()
         if not pids:
             return
         logger.info(f"Evicting stale TTS process(es) on port {port}: {pids}")
@@ -189,7 +258,11 @@ class TTSEngineManager:
     async def start(self):
         if await self.is_running():
             expected = self._expected_voices()
-            if expected:
+            leftover = self._leftover_pids()
+            if leftover:
+                logger.warning(f"Replacing an engine left over from an earlier run at {self.api_url}")
+                await self._evict_port_occupant(leftover)
+            elif expected:
                 loaded = await self._loaded_voices()
                 missing = expected - loaded if loaded is not None else set()
                 if missing:
@@ -219,21 +292,22 @@ class TTSEngineManager:
             self.engine_path,
             *self.args,
             env=proc_env,
-            stdout=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
+        # Read both for as long as the engine lives: a full pipe blocks it.
+        errors: deque = deque(maxlen=20)
+        self._drains = [
+            asyncio.create_task(_drain(self.process.stdout, deque(maxlen=1))),
+            asyncio.create_task(_drain(self.process.stderr, errors)),
+        ]
 
         # Wait for engine to be ready
         logger.info("Waiting for TTS Engine to be ready...")
         for _ in range(START_TIMEOUT_SEC):
             if self.process.returncode is not None:
-                stderr_tail = ""
-                if self.process.stderr is not None:
-                    try:
-                        raw = await self.process.stderr.read()
-                        stderr_tail = raw.decode("utf-8", errors="replace").strip()[-500:]
-                    except Exception:
-                        pass
+                await asyncio.wait(self._drains, timeout=1)
+                stderr_tail = "\n".join(errors)[-500:]
                 msg = f"TTS Engine exited early with code {self.process.returncode}"
                 if stderr_tail:
                     msg = f"{msg}: {stderr_tail}"
@@ -251,7 +325,10 @@ class TTSEngineManager:
     async def stop(self):
         if self.process:
             logger.info("Stopping TTS Engine...")
-            self.process.terminate()
+            try:
+                self.process.terminate()
+            except ProcessLookupError:
+                pass  # already exited
             try:
                 await asyncio.wait_for(self.process.wait(), timeout=STOP_TIMEOUT_SEC)
             except asyncio.TimeoutError:

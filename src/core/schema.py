@@ -1,8 +1,8 @@
 import os
 import sys
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Optional, List, Dict, Any, Literal
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from typing import Annotated, Optional, List, Dict, Any, Literal
 
 # --- Platform-aware TTS engine path defaults ---
 if sys.platform == "win32":
@@ -13,6 +13,12 @@ else:
     _AIVIS_DEFAULT_ENGINE_PATH = "/Applications/AivisSpeech.app/Contents/Resources/AivisSpeech-Engine/run"
     _VOICEVOX_DEFAULT_ENGINE_PATH = "/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run"
 
+# The settings screen saves "default" as an empty string.
+ThinkingLevel = Annotated[
+    Optional[Literal["low", "medium", "high"]],
+    BeforeValidator(lambda value: value or None),
+]
+
 # --- Sub-Models ---
 
 class GeminiConfig(BaseModel):
@@ -20,7 +26,7 @@ class GeminiConfig(BaseModel):
     model: str = Field(default="gemini-2.0-flash")
     api_key: str = Field(default="")
     temperature: float = Field(default=1.0)
-    thinking_level: Optional[Literal["low", "medium", "high"]] = Field(default=None)
+    thinking_level: ThinkingLevel = Field(default=None)
     persist_history: bool = Field(default=False)
 
 class OpenAIConfig(BaseModel):
@@ -28,7 +34,7 @@ class OpenAIConfig(BaseModel):
     model: str = Field(default="gpt-4o")
     api_key: str = Field(default="")
     temperature: float = Field(default=1.0)
-    thinking_level: Optional[Literal["low", "medium", "high"]] = Field(default=None)
+    thinking_level: ThinkingLevel = Field(default=None)
     persist_history: bool = Field(default=False)
 
 class LocalLLMConfig(BaseModel):
@@ -62,13 +68,6 @@ class LLMSettings(BaseModel):
 class STTDictionary(BaseModel):
     model_config = ConfigDict(extra="allow")
     specific_keywords: List[str] = Field(default_factory=list)
-
-class FasterWhisperConfig(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    model: str = Field(default="longisland3/kotoba-whisper-v2.2-faster")
-    device: str = Field(default="cpu")
-    compute_type: str = Field(default="int8")
-    whisper_vad_filter: bool = Field(default=False)
 
 class GoogleSTTConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -107,7 +106,6 @@ class SpeechCppSTTConfig(BaseModel):
 
 class STTProviders(BaseModel):
     model_config = ConfigDict(extra="allow")
-    faster_whisper: FasterWhisperConfig = Field(default_factory=FasterWhisperConfig)
     speech_cpp: SpeechCppSTTConfig = Field(default_factory=SpeechCppSTTConfig)
     google: GoogleSTTConfig = Field(default_factory=GoogleSTTConfig)
     azure: AzureSTTConfig = Field(default_factory=AzureSTTConfig)
@@ -120,7 +118,7 @@ class STTFallbackSettings(BaseModel):
 
 class STTSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
-    provider: str = Field(default="moonshine")
+    provider: str = Field(default="speech_cpp")
     ignore_sentences: List[str] = Field(default_factory=list)
     dictionary: STTDictionary = Field(default_factory=STTDictionary)
     providers: STTProviders = Field(default_factory=STTProviders)
@@ -195,7 +193,7 @@ class TTSProviders(BaseModel):
 
 class TTSSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
-    provider: str = Field(default="aivisspeech")
+    provider: str = Field(default="speech_cpp")
     settings: TTSGlobalSettings = Field(default_factory=TTSGlobalSettings)
     providers: TTSProviders = Field(default_factory=TTSProviders)
 
@@ -226,7 +224,6 @@ class AppSettings(BaseModel):
     port: int = Field(default=8676)
     ai_audio_sample_rate: int = Field(default=16000)
     ai_playback_sample_rate: int = Field(default=48000)
-    gpu_acceleration: bool = Field(default=True)
     mic_device_id: str = Field(default="default")
     windows: AppWindows = Field(default_factory=AppWindows)
 
@@ -297,6 +294,10 @@ class TwitchSettings(BaseModel):
     ng_words: List[str] = Field(default_factory=list)
     ignored_users: List[str] = Field(default_factory=list)
     response_speed: str = Field(default="natural")
+    show_comments: bool = Field(default=True)
+    comment_background: float = Field(default=0.65)
+    comment_font_size: int = Field(default=28)
+    comment_start: str = Field(default="top")
     tts: TwitchTTSSettings = Field(default_factory=TwitchTTSSettings)
 
 # --- Root Configuration Model ---
@@ -306,11 +307,9 @@ class ParceraSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     # Global Settings
-    verbose: bool = Field(default=False)
     profile_mode: bool = Field(default=False)
-    simple_log: bool = Field(default=True)
-    log_level: str = Field(default="INFO")
-    
+    log_retention_days: int = Field(default=30)
+
     # Pipeline Settings
     merge_request_threshold: float = Field(default=0.6)
     response_sensitivity: str = Field(default="medium")

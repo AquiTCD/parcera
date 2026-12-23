@@ -66,6 +66,34 @@ class TestEarlyFlush:
         assert mic._is_speaking is False
 
 
+class TestMute:
+    def test_muted_audio_never_reaches_stt(self, mic):
+        mic.set_muted(True)
+        drive(mic, _make_chunk(-20), MAX_SPEECH_CHUNKS)
+        drive(mic, _make_chunk(-70), 30)
+
+        mic._stt_callback.assert_not_called()
+        assert mic._vad_buffer == []
+
+    def test_muting_mid_utterance_discards_buffered_audio(self, mic):
+        drive(mic, _make_chunk(-20), MIN_SPEECH_CHUNKS + 1)
+        mic.set_muted(True)
+        drive(mic, _make_chunk(-20), 1)
+        mic.set_muted(False)
+        drive(mic, _make_chunk(-70), 30)
+
+        mic._stt_callback.assert_not_called()
+
+    def test_unmute_resumes_recognition(self, mic):
+        mic.set_muted(True)
+        drive(mic, _make_chunk(-20), 3)
+        mic.set_muted(False)
+        drive(mic, _make_chunk(-20), MIN_SPEECH_CHUNKS + 1)
+        drive(mic, _make_chunk(-70), 30)
+
+        mic._stt_callback.assert_called_once()
+
+
 class TestNormalVADFlow:
     def test_speaking_sets_is_speaking(self, mic):
         loud = _make_chunk(-20)

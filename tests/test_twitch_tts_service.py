@@ -196,6 +196,32 @@ def test_ws_tts_replaces_old_connection_with_code_4000_and_preserves_new():
     assert run_server.parcera_server._tts_ws is None
 
 
+def test_comment_pages_are_told_when_nobody_is_left_reading():
+    """A page that gave up after 4000 can then take the reading back."""
+    from fastapi.testclient import TestClient
+    from src import run_server
+
+    client = TestClient(run_server.app)
+    overlay = run_server.parcera_server.twitch_overlay_service
+    with patch.object(overlay, "reader_freed") as freed:
+        with client.websocket_connect("/ws/tts") as ws1:
+            with client.websocket_connect("/ws/tts"):
+                assert ws1.receive()["code"] == 4000
+            freed.assert_called_once()
+
+
+def test_the_event_socket_receives_cards():
+    from fastapi.testclient import TestClient
+    from src import run_server
+
+    client = TestClient(run_server.app)
+    overlay = run_server.parcera_server.twitch_overlay_service
+    with client.websocket_connect("/ws/events") as ws:
+        client.post("/twitch/test-overlay", json={"key": "raid"})
+        assert ws.receive_json()["type"] == "overlay_event"
+    assert not overlay._event_clients
+
+
 def test_twitch_router_tts_status_and_test_tts():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

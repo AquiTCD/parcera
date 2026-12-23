@@ -32,6 +32,7 @@ export interface SliderRowProps {
   max: number;
   step: number;
   unit?: string;
+  decimals?: number;
   onChange: (val: number) => void;
 }
 
@@ -43,13 +44,14 @@ export const SliderRow: React.FC<SliderRowProps> = ({
   max,
   step,
   unit = '',
+  decimals = 2,
   onChange,
 }) => (
   <div className="space-y-1.5">
     <div className="flex items-center justify-between">
       <Label className="text-sm font-medium">{label}</Label>
       <span className="text-sm text-muted-foreground tabular-nums w-14 text-right">
-        {Number(value).toFixed(2)}{unit}
+        {Number(value).toFixed(decimals)}{unit}
       </span>
     </div>
     {description && <p className="text-xs text-muted-foreground">{description}</p>}

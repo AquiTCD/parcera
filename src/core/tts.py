@@ -24,7 +24,7 @@ class FineTunedVoicevoxTTS(VoicevoxSpeechSynthesizer):
         if self._client and not self._client.is_closed:
             await self._client.aclose()
 
-    async def synthesize(self, text: str, style_info: Optional[Dict[str, Any]] = None, language: Optional[str] = None) -> bytes:
+    async def generate(self, text: str, style_info: Optional[Dict[str, Any]] = None, language: Optional[str] = None) -> bytes:
         if not text:
             return b""
 
@@ -158,7 +158,7 @@ class OpenAICompatibleTTS(SpeechSynthesizer):
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    async def synthesize(
+    async def generate(
         self,
         text: str,
         style_info: Optional[Dict[str, Any]] = None,

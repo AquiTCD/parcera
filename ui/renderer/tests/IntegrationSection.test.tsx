@@ -110,7 +110,7 @@ describe('IntegrationSection', () => {
   describe('反応するイベント', () => {
     it('renders event checkboxes', () => {
       render(<IntegrationSection {...mockProps} />);
-      expect(screen.getByText(/フォロー/)).toBeInTheDocument();
+      expect(screen.getByText('フォローに反応する')).toBeInTheDocument();
     });
 
     it('テストボタンクリックで api.twitchTestEvent を呼び fetch は使わない', async () => {
@@ -177,7 +177,8 @@ describe('IntegrationSection', () => {
 
   describe('コメント読み上げ', () => {
     it('shows speech.cpp requirement notice when provider is not speech_cpp', () => {
-      render(<IntegrationSection {...mockProps} />);
+      const settings = { ...mockProps.settings, tts: { provider: 'aivisspeech' } };
+      render(<IntegrationSection {...mockProps} settings={settings} />);
       expect(screen.getByText(/コメント読み上げは TTS エンジンに/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'テスト読み上げ' })).toBeDisabled();
     });
@@ -215,8 +216,8 @@ describe('IntegrationSection', () => {
         if (url.includes('/twitch/test-tts')) {
           return { ok: true, json: async () => ({ success: true, queued: true }) };
         }
-        if (url.includes('/config/obs-tts-html-path')) {
-          return { ok: true, json: async () => ({ file_uri: 'file:///tmp/obs-tts.html' }) };
+        if (url.includes('/config/obs-comments-html-path')) {
+          return { ok: true, json: async () => ({ file_uri: 'file:///tmp/obs-comments.html' }) };
         }
         return { ok: true, json: async () => ({}) };
       });
@@ -236,9 +237,9 @@ describe('IntegrationSection', () => {
 
       await waitFor(() => {
         expect(screen.getByText('チャット接続済み')).toBeInTheDocument();
-        expect(screen.getByText('OBS 読み上げ接続済み')).toBeInTheDocument();
+        expect(screen.getByText('OBS コメントソース接続済み')).toBeInTheDocument();
         expect(screen.getByText('話速')).toBeInTheDocument();
-        expect(screen.getByText('file:///tmp/obs-tts.html')).toBeInTheDocument();
+        expect(screen.getByText('file:///tmp/obs-comments.html')).toBeInTheDocument();
       });
 
       const testBtn = screen.getByRole('button', { name: 'テスト読み上げ' });
@@ -256,16 +257,36 @@ describe('IntegrationSection', () => {
       });
 
       const callsBeforeCopy = fetchMock.mock.calls.filter(([u]) =>
-        String(u).includes('/config/obs-tts-html-path')
+        String(u).includes('/config/obs-comments-html-path')
       ).length;
       screen.getByRole('button', { name: 'コピー' }).click();
       await waitFor(() => {
-        expect(navigator.clipboard.writeText).toHaveBeenCalledWith('file:///tmp/obs-tts.html');
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith('file:///tmp/obs-comments.html');
       });
       const callsAfterCopy = fetchMock.mock.calls.filter(([u]) =>
-        String(u).includes('/config/obs-tts-html-path')
+        String(u).includes('/config/obs-comments-html-path')
       ).length;
       expect(callsAfterCopy).toBe(callsBeforeCopy);
+    });
+
+    it('turns the on-screen list off on its own, also without speech.cpp', () => {
+      const updateNested = vi.fn();
+      render(
+        <IntegrationSection
+          {...mockProps}
+          updateNested={updateNested}
+          settings={{ ...dummySettings, tts: { provider: 'voicevox' } } as any}
+        />
+      );
+
+      const toggle = screen.getByRole('switch', { name: 'コメントを画面に表示' });
+      expect(toggle).not.toBeDisabled();
+      toggle.click();
+
+      expect(updateNested).toHaveBeenCalledWith('twitch', 'show_comments', false);
+      expect(screen.getByText('背景の濃さ')).toBeInTheDocument();
+      expect(screen.getByText('コメントの文字サイズ')).toBeInTheDocument();
+      expect(screen.getByText('コメントの並び')).toBeInTheDocument();
     });
   });
 });

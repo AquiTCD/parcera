@@ -1,13 +1,23 @@
-use crate::types::{LogEntry, LogManager};
+use crate::logging::{sink, LogRecord};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use std::time::{Duration, Instant};
+use tauri::AppHandle;
+use tauri::Emitter;
 #[cfg(not(debug_assertions))]
 use tauri::Manager;
 use tauri_plugin_shell::ShellExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 
 const MAX_RESTARTS: u32 = 5;
+/// A process that ran this long is not part of a crash loop.
+const STABLE_UPTIME: Duration = Duration::from_secs(60);
+/// Must exceed Python's own worst case (graceful wait plus engine stop).
+pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Set once the app is exiting, so the dying process is not restarted.
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// Resolved paths for the Python sidecar process.
 #[derive(Clone)]
@@ -19,7 +29,6 @@ pub struct SidecarPaths {
 }
 
 pub struct SidecarManager {
-    log_manager: Arc<LogManager>,
     config_path: String,
     port: u16,
     paths: SidecarPaths,
@@ -30,14 +39,12 @@ pub struct SidecarManager {
 
 impl SidecarManager {
     pub fn new(
-        log_manager: Arc<LogManager>,
         config_path: String,
         port: u16,
         paths: SidecarPaths,
         child_store: Arc<Mutex<Option<CommandChild>>>,
     ) -> Self {
         Self {
-            log_manager,
             config_path,
             port,
             paths,
@@ -59,7 +66,8 @@ impl SidecarManager {
         let port = self.port;
         let result = tokio::task::spawn_blocking(move || {
             std::process::Command::new("sh")
-                .args(["-c", &format!("lsof -ti tcp:{port} | xargs kill -9 2>/dev/null; exit 0")])
+                // Listeners only: connected clients such as OBS must survive.
+                .args(["-c", &format!("lsof -ti tcp:{port} -sTCP:LISTEN | xargs kill -9 2>/dev/null; exit 0")])
                 .status()
         }).await;
         if result.is_ok() {
@@ -102,7 +110,6 @@ impl SidecarManager {
         let script_path = self.paths.script.clone();
         let pythonpath = self.paths.pythonpath.clone();
         let config_path = self.config_path.clone();
-        let log_manager = self.log_manager.clone();
         let restart_count = self.restart_count.clone();
         let child_store = self.child_store.clone();
         let port = self.port;
@@ -117,7 +124,11 @@ impl SidecarManager {
             .command(&python_path)
             .args([&script_path])
             .env("PARCERA_CONFIG_PATH", &config_path)
-            .env("PYTHONUNBUFFERED", "1");
+            .env("PYTHONUNBUFFERED", "1")
+            // A Finder-launched app has no LANG; the log lines carry Japanese.
+            .env("PYTHONUTF8", "1")
+            // Lets Python exit by itself if the app dies without running its exit handler.
+            .env("PARCERA_PARENT_PID", std::process::id().to_string());
 
         if let Some(ref pp) = pythonpath {
             cmd = cmd.env("PYTHONPATH", pp);
@@ -129,8 +140,7 @@ impl SidecarManager {
             Ok((mut rx, child)) => {
                 // Store the child handle so the app can kill it on exit.
                 *child_store.lock().unwrap() = Some(child);
-                // Reset restart counter on successful spawn
-                *restart_count.lock().unwrap() = 0;
+                let started = Instant::now();
 
                 // Emit to frontend after 2s for Twitch sync
                 let sync_app = app_clone.clone();
@@ -139,31 +149,11 @@ impl SidecarManager {
                     let _ = sync_app.emit("sidecar-ready", ());
                 });
 
-                // Stream stdout/stderr to LogManager, frontend, and terminal
+                // Every line goes into the app log; the sink publishes it to the UI.
                 while let Some(event) = rx.recv().await {
                     match event {
-                        CommandEvent::Stdout(line) => {
-                            let text = String::from_utf8_lossy(&line).to_string();
-                            #[cfg(debug_assertions)]
-                            eprintln!("[Python] {}", text.trim_end());
-                            let entry = LogEntry::new("stdout", &text);
-                            log_manager.add("stdout", &text);
-                            let _ = app_clone.emit("sidecar-log", &entry);
-                        }
-                        CommandEvent::Stderr(line) => {
-                            let text = String::from_utf8_lossy(&line).to_string();
-                            let is_info = text.contains("INFO:")
-                                || text.contains("[USER]:")
-                                || text.contains("[AI]:")
-                                || text.contains("Application startup complete")
-                                || text.contains("Uvicorn running");
-                            let source = if is_info { "stdout" } else { "stderr" };
-                            #[cfg(debug_assertions)]
-                            eprintln!("[Python] {}", text.trim_end());
-                            let entry = LogEntry::new(source, &text);
-                            log_manager.add(source, &text);
-                            let _ = app_clone.emit("sidecar-log", &entry);
-                        }
+                        CommandEvent::Stdout(line) => record_line(&line, false),
+                        CommandEvent::Stderr(line) => record_line(&line, true),
                         CommandEvent::Error(e) => {
                             log::error!("[Sidecar] Process error: {e}");
                         }
@@ -178,10 +168,18 @@ impl SidecarManager {
                     }
                 }
 
+                // Forget the reaped child: its PID may be reused by an unrelated process,
+                // which the exit handler would then signal.
+                child_store.lock().unwrap().take();
+
+                if SHUTTING_DOWN.load(Ordering::SeqCst) {
+                    return;
+                }
+
                 // Process exited — attempt restart with backoff
                 let count = {
                     let mut c = restart_count.lock().unwrap();
-                    *c += 1;
+                    *c = next_restart_count(*c, started.elapsed());
                     *c
                 };
 
@@ -191,9 +189,11 @@ impl SidecarManager {
                         "[Sidecar] Restarting ({count}/{MAX_RESTARTS}) in {delay_ms}ms…"
                     );
                     tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
+                    if SHUTTING_DOWN.load(Ordering::SeqCst) {
+                        return;
+                    }
 
                     let mgr = SidecarManager {
-                        log_manager: log_manager.clone(),
                         config_path: config_path.clone(),
                         port,
                         paths,
@@ -209,6 +209,13 @@ impl SidecarManager {
                 log::error!("[Sidecar] Failed to spawn Python: {e}");
             }
         }
+    }
+}
+
+fn record_line(line: &[u8], is_stderr: bool) {
+    let text = String::from_utf8_lossy(line);
+    if let Some(record) = LogRecord::from_sidecar_line(&text, is_stderr) {
+        sink().write(record);
     }
 }
 
@@ -273,6 +280,51 @@ fn project_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Restart attempt number after a process that lived for `uptime`.
+pub fn next_restart_count(previous: u32, uptime: Duration) -> u32 {
+    if uptime >= STABLE_UPTIME {
+        1
+    } else {
+        previous.saturating_add(1)
+    }
+}
+
+/// Stop restarting the sidecar; call before terminating it on app exit.
+pub fn begin_shutdown() {
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
+}
+
+/// Send SIGTERM so the process can clean up, and SIGKILL it after `timeout`.
+/// Returns true if it exited by itself.
+#[cfg(unix)]
+pub fn terminate_gracefully(pid: u32, timeout: Duration) -> bool {
+    let signal = |name: &str| {
+        std::process::Command::new("kill")
+            .args([name, &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+
+    signal("-TERM");
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if !signal("-0") {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    signal("-KILL");
+    false
+}
+
+/// Windows has no SIGTERM equivalent here; the caller kills the process.
+#[cfg(not(unix))]
+pub fn terminate_gracefully(_pid: u32, _timeout: Duration) -> bool {
+    false
+}
+
 /// Compute the restart delay (ms) using exponential backoff capped at 30s.
 pub fn restart_delay_ms(count: u32) -> u64 {
     1000u64.saturating_mul(2u64.saturating_pow(count)).min(30_000)
@@ -281,7 +333,6 @@ pub fn restart_delay_ms(count: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::LogManager;
 
     // ── Pure logic tests (no process spawning) ────────────────────────────────
 
@@ -292,6 +343,47 @@ mod tests {
         assert_eq!(restart_delay_ms(3), 8_000);
         assert_eq!(restart_delay_ms(4), 16_000);
         assert_eq!(restart_delay_ms(5), 30_000); // capped at 30s
+    }
+
+    #[test]
+    fn restart_count_accumulates_across_quick_crashes() {
+        let mut count = 0;
+        for _ in 0..6 {
+            count = next_restart_count(count, Duration::from_secs(5));
+        }
+        assert!(count > MAX_RESTARTS, "a crash loop must stop, got {count}");
+    }
+
+    #[test]
+    fn restart_count_starts_over_after_a_stable_run() {
+        assert_eq!(next_restart_count(4, STABLE_UPTIME), 1);
+    }
+
+    #[cfg(unix)]
+    fn spawn_reaped(script: &str) -> (u32, std::thread::JoinHandle<std::process::ExitStatus>) {
+        let mut child = std::process::Command::new("sh").args(["-c", script]).spawn().unwrap();
+        let pid = child.id();
+        let waiter = std::thread::spawn(move || child.wait().unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        (pid, waiter)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn terminate_gracefully_lets_the_process_exit_on_sigterm() {
+        use std::os::unix::process::ExitStatusExt;
+        let (pid, waiter) = spawn_reaped("exec sleep 30");
+        assert!(terminate_gracefully(pid, Duration::from_secs(5)));
+        assert_eq!(waiter.join().unwrap().signal(), Some(15));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn terminate_gracefully_kills_a_process_that_ignores_sigterm() {
+        use std::os::unix::process::ExitStatusExt;
+        let (pid, waiter) = spawn_reaped("trap '' TERM; exec sleep 30");
+        assert!(!terminate_gracefully(pid, Duration::from_millis(500)));
+        assert_eq!(waiter.join().unwrap().signal(), Some(9));
     }
 
     #[test]
@@ -344,7 +436,6 @@ mod tests {
             pythonpath: None,
         };
         let mgr = SidecarManager::new(
-            Arc::new(LogManager::new()),
             "/tmp/test-config.json".into(),
             8676,
             paths,

@@ -21,6 +21,9 @@ vi.mock('@/lib/api', () => ({
     selectDirectory: vi.fn(),
     resolveLocalPath: vi.fn((p: string) => `file://${p}`),
     getLogHistory: vi.fn().mockResolvedValue([]),
+    listLogDates: vi.fn().mockResolvedValue([]),
+    readLogs: vi.fn().mockResolvedValue({ records: [], next_before: null }),
+    exportLogs: vi.fn().mockResolvedValue(null),
     onLogMessage: vi.fn(() => vi.fn()),
     checkModelCached: vi.fn().mockResolvedValue(false),
     downloadModel: vi.fn(() => vi.fn()),
@@ -39,6 +42,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 import { DeveloperSection } from '../components/sections/DeveloperSection';
+import { api } from '@/lib/api';
 
 const dummySettings = {
   log_level: 'INFO',
@@ -48,7 +52,6 @@ const dummySettings = {
   app: {
     port: 8676,
     ai_audio_sample_rate: 16000,
-    gpu_acceleration: true,
     windows: {},
   },
   avatars: {
@@ -93,14 +96,11 @@ describe('DeveloperSection', () => {
       expect(screen.getByText('ログ設定')).toBeInTheDocument();
     });
 
-    it('renders log level selector', () => {
+    it('shows the message of each log record', async () => {
+      const record = { ts: '2026-01-01T00:00:00+09:00', level: 'INFO', cat: 'conversation', src: 'x', msg: 'こんにちは' };
+      vi.mocked(api.readLogs).mockResolvedValueOnce({ records: [record as any], next_before: null });
       render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/ログ出力レベル/)).toBeInTheDocument();
-    });
-
-    it('renders simple log mode toggle', () => {
-      render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/シンプルログモード/)).toBeInTheDocument();
+      expect(await screen.findByText('こんにちは')).toBeInTheDocument();
     });
 
     it('renders performance log toggle', () => {
@@ -120,9 +120,9 @@ describe('DeveloperSection', () => {
       expect(screen.getByText(/WebSocketポート番号/)).toBeInTheDocument();
     });
 
-    it('renders GPU acceleration toggle', () => {
+    it('does not offer the GPU toggle, which had no effect under Tauri', () => {
       render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/GPUアクセラレーション/)).toBeInTheDocument();
+      expect(screen.queryByText(/GPUアクセラレーション/)).not.toBeInTheDocument();
     });
 
     it('renders debug info display toggle (moved from VisualTab)', () => {

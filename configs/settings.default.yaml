@@ -1,9 +1,7 @@
 # General Application Settings
 # ==========================================
-verbose: false         # Show detailed debug logs
 profile_mode: false    # Enable performance logging ([PERF]) to measure latency
-simple_log: true       # If true, only chat logs are shown in terminal
-log_level: "INFO"      # Logging level: DEBUG, INFO, WARNING, ERROR
+log_retention_days: 30 # Days of logs to keep: 7, 30, 90 or 0 (never delete)
 # Interaction Pipeline Settings
 # ==========================================
 merge_request_threshold: 0.6  # [Seconds] Wait time after STT before LLM starts.
@@ -70,7 +68,7 @@ llm:
 # STT (Speech to Text) Settings
 # ==========================================
 stt:
-  provider: "moonshine" # Active Provider: "moonshine", "speech_cpp", "faster_whisper", "google", "azure"
+  provider: "speech_cpp" # Active Provider: "speech_cpp", "google", "azure"
   ignore_sentences: # Phrases to ignore (e.g., "うん", "はい"). Comma-separated in UI.
     - うん
     - はい
@@ -103,12 +101,6 @@ stt:
         - "--port"
         - "18081"
 
-    faster_whisper:
-      model: "longisland3/kotoba-whisper-v2.2-faster" # HuggingFace model path
-      device: "cpu"       # Computation device: "cuda" (NVIDIA GPU) or "cpu"
-      compute_type: "int8" # Quantization: "float16" (GPU only) or "int8" (CPU friendly/Local recommended)
-      whisper_vad_filter: false # Use Whisper's internal VAD. Recommended for long speech, but may skip short phrases.
-
     google:
       api_key: ""
       language: "ja-JP"
@@ -119,14 +111,9 @@ stt:
       language: "ja-JP"
 
   fallback:
-    provider: ""            # "" (disabled) | "moonshine" | "faster_whisper" | "google" | "azure"
+    provider: ""            # "" (disabled) | "google" | "azure"
     cooldown_seconds: 10800 # Seconds before retrying primary after fallback (default: 3h)
     providers:
-      faster_whisper:
-        model: "longisland3/kotoba-whisper-v2.2-faster"
-        device: "cpu"
-        compute_type: "int8"
-        whisper_vad_filter: false
       google:
         api_key: ""
         language: "ja-JP"
@@ -139,7 +126,7 @@ stt:
 # TTS (Text to Speech) Settings
 # ==========================================
 tts:
-  provider: "aivisspeech" # Active Provider: "voicevox", "aivisspeech", "google"
+  provider: "speech_cpp" # Active Provider: "speech_cpp", "voicevox", "aivisspeech", "google"
 
   # Common settings applied to compatible engines (Voicevox-based)
   settings:
@@ -207,6 +194,8 @@ vad:
   silence_duration_threshold: 0.4 # [Seconds] Shorter is faster, but may segment sentences. (Response tempo gate 1)
   max_duration: 15.0 # [Seconds] Safety cutoff to stop recording in noisy environments.
   start_muted: false # [Boolean] Whether to start with the microphone muted.
+  engine: "energy" # "energy" (volume) or "silero" (speech detection model)
+  shadow_silero: false # [Boolean] With "energy", also log what Silero would have detected.
 
 # ==========================================
 # Application Settings
@@ -216,7 +205,6 @@ app:
   frontend_port: 8677 # HTTP port for tauri-plugin-localhost (OBS Browser Source). Must be port + 1.
   ai_audio_sample_rate: 16000  # [Hz] User mic / STT sample rate sent to Python.
   ai_playback_sample_rate: 48000  # [Hz] AI TTS playback AudioContext sample rate (matches OBS & speech.cpp).
-  gpu_acceleration: true # [Boolean] Set false to fix OBS window capture animation freeze on macOS.
   mic_device_id: "default" # "default" or specific media device ID
   windows:
     ai:
@@ -304,6 +292,10 @@ twitch:
     - "StreamElements"
     - "Moobot"
   response_speed: "natural" # "instant" | "fast" | "natural" | "slow"
+  show_comments: true # list comments on screen; reading aloud is set under tts
+  comment_background: 0.65 # 0 (clear) to 1
+  comment_font_size: 28 # px in the OBS source; names are drawn smaller
+  comment_start: "top" # top (new rows go below, like Twitch chat) | bottom
   tts:
     enabled: false
     voice: ""
@@ -318,3 +310,58 @@ twitch:
     ignore_commands: true
     strip_emotes: true
     max_queue_size: 20
+  overlay:
+    volume: 0.6
+    duration_seconds: 5
+    text_position: 90 # message height: 0 top .. 100 bottom
+    text_color: "#ffffff"
+    text_size: 6 # percent of the source's shorter side
+    events:
+      follow:
+        enabled: true
+        message: "{name}さん、フォローありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      subscribe:
+        enabled: true
+        message: "{name}さん、サブスクありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      resubscribe:
+        enabled: true
+        message: "{name}さん、{months}か月目のサブスクありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      gift:
+        enabled: true
+        message: "{name}さんが{count}個のサブスクをギフト！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      raid:
+        enabled: true
+        message: "{name}さんが{viewers}人でレイド！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      bits:
+        enabled: true
+        message: "{name}さん、{count}ビッツありがとう！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      first_in_stream:
+        enabled: true
+        message: "{name}さん、いらっしゃい！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
+      first_ever:
+        enabled: true
+        message: "{name}さん、はじめまして！"
+        image: ""
+        sound: "chime" # chime | bell | pop | sparkle | fanfare | none | /path/to/file.mp3
+        transition: "fade" # fade | pop | slide_up | slide_down
