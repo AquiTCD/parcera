@@ -1,5 +1,7 @@
+import asyncio
 import os
 import pytest
+from collections import deque
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.core import engine
@@ -122,6 +124,65 @@ def test_build_tts_engine_manager_skips_missing_add_voice(tmp_path):
     assert manager.args == ["serve", "irodori-tts-v5-pdd4", "--add-voice", f"ok={existing}"]
 
 
+def _stream(data: bytes) -> asyncio.StreamReader:
+    reader = asyncio.StreamReader()
+    reader.feed_data(data)
+    reader.feed_eof()
+    return reader
+
+
+async def test_engine_output_is_drained_into_the_log(tmp_path, caplog):
+    """An unread pipe fills up and blocks the engine."""
+    exe = tmp_path / "speech"
+    exe.write_text(
+        "#!/bin/sh\n"
+        "i=0; while [ $i -lt 3000 ]; do echo \"out $i\"; echo \"progress $i ........................\" >&2; i=$((i+1)); done\n"
+        "printf '\\rlast-line\\n'\n"
+    )
+    exe.chmod(0o755)
+    manager = TTSEngineManager(str(exe), "http://127.0.0.1:18099", health_path="/health")
+    manager.is_running = AsyncMock(return_value=False)
+    caplog.set_level("DEBUG")
+
+    with pytest.raises(RuntimeError, match="exited early with code 0"):
+        await asyncio.wait_for(manager.start(), 20)
+
+    lines = [r.getMessage() for r in caplog.records if r.name.endswith("engine.output")]
+    assert any("out 2999" in line for line in lines)
+    assert any("last-line" in line for line in lines)
+
+
+async def test_an_error_printed_onto_a_progress_bar_is_kept():
+    from src.core.engine import _drain
+
+    # A bar ends with a carriage return; a crash message ends the line it lands on.
+    data = b"loading:  42%|###  | 3/9libc++abi: failed to allocate buffer\n"
+    tail = deque(maxlen=10)
+
+    await _drain(_stream(data), tail)
+
+    assert "failed to allocate buffer" in tail[0]
+
+
+async def test_unfinished_progress_bars_are_not_logged(caplog):
+    from src.core.engine import _drain
+
+    data = (
+        b"emitting double-array:   1% |      |\r"
+        b"emitting double-array:  42% |###   |\r"
+        b"emitting double-array: 100% |######|\n"
+        b"cpu usage 40%\n"
+    )
+    caplog.set_level("DEBUG")
+    tail = deque(maxlen=10)
+
+    await _drain(_stream(data), tail)
+
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["emitting double-array: 100% |######|", "cpu usage 40%"]
+    assert list(tail) == lines
+
+
 async def test_start_detects_early_crash_with_stderr(tmp_path):
     exe = tmp_path / "speech"
     exe.write_text("")
@@ -130,8 +191,8 @@ async def test_start_detects_early_crash_with_stderr(tmp_path):
 
     proc = MagicMock()
     proc.returncode = 2
-    proc.stderr = AsyncMock()
-    proc.stderr.read = AsyncMock(return_value=b"bad model flag")
+    proc.stdout = _stream(b"")
+    proc.stderr = _stream(b"bad model flag\n")
 
     with patch("src.core.engine.asyncio.create_subprocess_exec", AsyncMock(return_value=proc)) as spawn:
         with pytest.raises(RuntimeError, match="exited early with code 2: bad model flag"):

@@ -8,7 +8,18 @@ import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import type { SidecarLogMessage } from '../../../shared/types';
+import type { LogRecord } from '../../../shared/types';
+
+const formatLogLine = (l: LogRecord) => `[${l.ts}] [${l.level}] [${l.cat}] ${l.msg}`;
+
+const logColor = (l: LogRecord) => {
+  if (l.level === 'ERROR' || l.level === 'CRITICAL') return 'text-red-400';
+  if (l.level === 'WARNING') return 'text-amber-400';
+  if (l.cat === 'conversation') return 'text-cyan-400';
+  if (l.cat === 'integration') return 'text-yellow-400';
+  if (l.level === 'DEBUG') return 'text-stone-600';
+  return 'text-stone-400';
+};
 
 export const DeveloperSection: React.FC<SectionProps> = ({
   settings,
@@ -16,7 +27,7 @@ export const DeveloperSection: React.FC<SectionProps> = ({
   updateRoot,
   updateNested,
 }) => {
-  const [logs, setLogs] = useState<SidecarLogMessage[]>([]);
+  const [logs, setLogs] = useState<LogRecord[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,9 +57,7 @@ export const DeveloperSection: React.FC<SectionProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  const text = logs
-                    .map((l) => `[${l.timestamp}] [${l.source}] ${l.text.replace(/\x1b\[[0-9;]*m/g, '')}`)
-                    .join('');
+                  const text = logs.map(formatLogLine).join('\n');
                   navigator.clipboard.writeText(text).catch(() => {});
                 }}
               >
@@ -58,9 +67,7 @@ export const DeveloperSection: React.FC<SectionProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  const text = logs
-                    .map((l) => `[${l.timestamp}] [${l.source}] ${l.text.replace(/\x1b\[[0-9;]*m/g, '')}`)
-                    .join('');
+                  const text = logs.map(formatLogLine).join('\n');
                   const blob = new Blob([text], { type: 'text/plain' });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
@@ -87,23 +94,12 @@ export const DeveloperSection: React.FC<SectionProps> = ({
             {logs.length === 0 && (
               <div className="text-muted-foreground/50">ログを待機中...</div>
             )}
-            {logs.map((log, i) => {
-              const cleanText = log.text.replace(/\x1b\[[0-9;]*m/g, '');
-              let color = 'text-stone-400';
-              if (log.source === 'stderr') color = 'text-red-400';
-              else if (cleanText.includes('[USER]')) color = 'text-cyan-400';
-              else if (cleanText.includes('[AI]')) color = 'text-green-400';
-              else if (cleanText.includes('[Twitch Chat]') || (cleanText.includes('[Twitch]') && !cleanText.includes('Event'))) color = 'text-yellow-400';
-              else if (cleanText.includes('[Twitch Raid]') || cleanText.includes('[Twitch Follow]') || cleanText.includes('[Twitch Subscribe]')) color = 'text-purple-400';
-              else if (cleanText.includes('(ignored)')) color = 'text-stone-600';
-
-              return (
-                <div key={i} className="mb-1">
-                  <span className="text-stone-600 mr-2">[{log.timestamp}]</span>
-                  <span className={color}>{cleanText}</span>
-                </div>
-              );
-            })}
+            {logs.map((log, i) => (
+              <div key={i} className="mb-1">
+                <span className="text-stone-600 mr-2">[{log.ts}]</span>
+                <span className={logColor(log)}>{log.msg}</span>
+              </div>
+            ))}
           </div>
         </CardContent>
       </Card>
@@ -114,34 +110,6 @@ export const DeveloperSection: React.FC<SectionProps> = ({
           <CardTitle>ログ設定</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <FieldRow label="ログ出力レベル">
-            <Select
-              value={settings.log_level ?? defaultSettings?.log_level ?? 'INFO'}
-              onValueChange={(v) => updateRoot('log_level', v)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="INFO">INFO（標準: 正常動作・エラー）</SelectItem>
-                <SelectItem value="WARNING">WARNING（少なめ: 警告・エラーのみ）</SelectItem>
-                <SelectItem value="ERROR">ERROR（最小: エラー発生時のみ）</SelectItem>
-                <SelectItem value="DEBUG">DEBUG（開発用: すべてのデバッグ出力）</SelectItem>
-              </SelectContent>
-            </Select>
-          </FieldRow>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>シンプルログモード</Label>
-              <p className="text-xs text-muted-foreground">システムログを非表示にし、会話ログのみを表示します。</p>
-            </div>
-            <Switch
-              checked={settings.simple_log ?? false}
-              onCheckedChange={(v) => updateRoot('simple_log', v)}
-            />
-          </div>
-
           <div className="flex items-center justify-between">
             <div>
               <Label>パフォーマンス計測ログを表示（[PERF]）</Label>

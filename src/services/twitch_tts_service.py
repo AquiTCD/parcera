@@ -14,6 +14,8 @@ from typing import Any, Dict, Optional, Set, Tuple
 
 import httpx
 
+from core.ignore import IgnoreReason, log_ignored
+from core.logsetup import current_uid
 from core.playback_coordinator import PlaybackCoordinator, PlaybackTicket
 from core.twitch_tts_formatter import format_twitch_comment
 
@@ -102,7 +104,7 @@ class TwitchTTSService:
         tts_root = settings.get("tts", {})
         provider = tts_root.get("provider", "speech_cpp")
         if provider != "speech_cpp":
-            logger.info("TwitchTTS skipped (provider_not_speech_cpp: %s): <%s> %s", provider, user_name, text)
+            log_ignored(IgnoreReason.TTS_PROVIDER_NOT_SPEECH_CPP, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "provider_not_speech_cpp"}
 
         twitch_tts_cfg = dict(settings.get("twitch", {}).get("tts", {}))
@@ -110,26 +112,26 @@ class TwitchTTSService:
             twitch_tts_cfg.update(settings_override)
 
         if not force and not twitch_tts_cfg.get("enabled", False):
-            logger.info("TwitchTTS skipped (disabled): <%s> %s", user_name, text)
+            log_ignored(IgnoreReason.TTS_DISABLED, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "disabled"}
 
         voice = str(twitch_tts_cfg.get("voice") or "").strip()
         if not voice or voice == "none":
-            logger.info("TwitchTTS skipped (voice_not_configured): <%s> %s", user_name, text)
+            log_ignored(IgnoreReason.TTS_VOICE_NOT_CONFIGURED, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "voice_not_configured"}
 
         if self.server.is_busy(source="training"):
-            logger.info("TwitchTTS skipped (training_busy): <%s> %s", user_name, text)
+            log_ignored(IgnoreReason.TTS_TRAINING_BUSY, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "training_busy"}
 
         formatted = format_twitch_comment(user_name, text, twitch_tts_cfg, emotes=emotes)
         if not formatted:
-            logger.info("TwitchTTS skipped (filtered_empty): <%s> %s", user_name, text)
+            log_ignored(IgnoreReason.TTS_FILTERED_EMPTY, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "filtered_empty"}
 
         coord: Optional[PlaybackCoordinator] = getattr(self.server, "playback_coordinator", None)
         if getattr(coord, "_is_playback_coordinator", False) is not True:
-            logger.info("TwitchTTS skipped (coordinator_unavailable): <%s> %s", user_name, text)
+            log_ignored(IgnoreReason.TTS_COORDINATOR_UNAVAILABLE, text, source="twitch_tts", user=user_name)
             return {"queued": False, "reason": "coordinator_unavailable"}
 
         max_q = int(twitch_tts_cfg.get("max_queue_size", 20))
@@ -151,6 +153,7 @@ class TwitchTTSService:
         speech_cfg: Dict[str, Any],
         coord: PlaybackCoordinator,
     ) -> None:
+        current_uid.set(ticket.utterance_id)  # this runs in the ticket's own task
         try:
             if ticket.cancelled:
                 return
@@ -169,11 +172,7 @@ class TwitchTTSService:
             output_mode = str(twitch_tts_cfg.get("output_mode", "auto"))
             target = self._select_target(output_mode)
             if target is None:
-                logger.info(
-                    "TwitchTTS: No connected client for output_mode=%s; skipping %s",
-                    output_mode,
-                    ticket.utterance_id,
-                )
+                log_ignored(IgnoreReason.TTS_NO_CLIENT, formatted_text, source="twitch_tts")
                 return
 
             msg_type, client_id, target_ws = target
@@ -199,6 +198,8 @@ class TwitchTTSService:
         except Exception as e:
             logger.error("TwitchTTS: Error processing comment %s: %s", ticket.utterance_id, e, exc_info=True)
         finally:
+            if ticket.dropped:
+                log_ignored(IgnoreReason.QUEUE_FULL, formatted_text, source="twitch_tts")
             coord.finish_ticket(ticket)
 
     async def close(self) -> None:

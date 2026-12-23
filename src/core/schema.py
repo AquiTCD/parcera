@@ -301,11 +301,9 @@ class ParceraSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     # Global Settings
-    verbose: bool = Field(default=False)
     profile_mode: bool = Field(default=False)
-    simple_log: bool = Field(default=True)
-    log_level: str = Field(default="INFO")
-    
+    log_retention_days: int = Field(default=30)
+
     # Pipeline Settings
     merge_request_threshold: float = Field(default=0.6)
     response_sensitivity: str = Field(default="medium")

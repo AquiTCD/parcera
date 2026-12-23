@@ -1,3 +1,4 @@
+use crate::logging;
 use crate::python_client::python_url;
 use crate::settings_store::parse_default_yaml;
 use crate::types::OpResult;
@@ -30,6 +31,8 @@ pub async fn save_settings(
     app_handle: tauri::AppHandle,
     settings: Value,
 ) -> Result<OpResult, String> {
+    // Registered before anything can echo a newly entered key.
+    apply_log_settings(&settings);
     let port = {
         let mut store = state.settings.lock().map_err(|e| e.to_string())?;
         store.set_all(settings.clone());
@@ -74,6 +77,7 @@ pub async fn update_setting(
         (store.get_all(), store.get_port())
     };
 
+    apply_log_settings(&all_settings);
     let _ = app_handle.emit("settings-changed", &all_settings);
 
     let settings_for_bg = all_settings.clone();
@@ -82,6 +86,11 @@ pub async fn update_setting(
     });
 
     Ok(OpResult::ok())
+}
+
+fn apply_log_settings(settings: &Value) {
+    logging::sink().register_secrets(settings);
+    logging::sink().set_retention_days(logging::retention_days(settings));
 }
 
 async fn is_python_twitch_initialized(port: u16) -> bool {
@@ -131,7 +140,7 @@ mod tests {
     #[test]
     fn default_settings_has_required_top_level_keys() {
         let v = parse_default_yaml().unwrap();
-        for key in &["log_level", "llm", "stt", "tts", "app", "avatars"] {
+        for key in &["log_retention_days", "llm","stt", "tts", "app", "avatars"] {
             assert!(v.get(*key).is_some(), "missing key: {key}");
         }
     }

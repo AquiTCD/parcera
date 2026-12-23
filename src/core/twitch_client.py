@@ -8,6 +8,8 @@ from twitchAPI.type import AuthScope, ChatEvent, EventSubSubscriptionConflict
 from twitchAPI.chat import Chat, ChatMessage, EventData
 from twitchAPI.eventsub.websocket import EventSubWebsocket
 from twitchAPI.object.eventsub import ChannelRaidEvent, ChannelFollowEvent, ChannelSubscribeEvent
+from core.ignore import IgnoreReason, log_ignored
+from core.logsetup import register_secret
 
 logger = logging.getLogger(__name__)
 
@@ -121,12 +123,17 @@ class TwitchClient:
     async def initialize(self, access_token: str, refresh_token: str):
         self.access_token = access_token
         self.refresh_token = refresh_token
+        register_secret(access_token)
+        register_secret(refresh_token)
 
         try:
             if self.twitch:
                 await self.twitch.close()
 
             self.twitch = await Twitch(self.client_id, self.client_secret)
+
+            # Hooked first: an expired token is refreshed inside the call below.
+            self.twitch.user_auth_refresh_callback = self._on_token_refresh
 
             # set_user_authentication will automatically handle refresh if refresh_token is provided
             await self.twitch.set_user_authentication(
@@ -135,9 +142,6 @@ class TwitchClient:
                 refresh_token=self.refresh_token,
                 validate=True
             )
-
-            # Hook into token refresh
-            self.twitch.user_auth_refresh_callback = self._on_token_refresh
 
             logger.info("Twitch client initialized successfully with user authentication.")
             return True
@@ -308,10 +312,13 @@ class TwitchClient:
     async def _dispatch_event(self, event_type: str, data: dict):
         login = data.get("user_login")
         if login and login.lower() in self.ignored_users:
+            log_ignored(IgnoreReason.IGNORED_USER, event_type, source="twitch_event", user=login)
             return
         if self._contains_ng_word(data.get("user_name"), login):
+            log_ignored(IgnoreReason.NG_WORD, event_type, source="twitch_event", user=login)
             return
         if "message" in data and self._contains_ng_word(data["message"]):
+            log_ignored(IgnoreReason.NG_WORD, data["message"], source="twitch_event", user=login)
             data = {**data, "message": ""}
         if self.on_event_callback:
             await self.on_event_callback(event_type, data)
@@ -340,12 +347,14 @@ class TwitchClient:
     async def _on_subscribe(self, data: ChannelSubscribeEvent):
         # Gift recipients also get channel.subscribe; the gift event covers them.
         if data.event.is_gift:
+            log_ignored(IgnoreReason.DUPLICATE_EVENT, "subscribe (gift)", source="twitch_event", user=data.event.user_login)
             return
         logger.info(f"Twitch Event: New Subscription from {data.event.user_name} (Tier {data.event.tier})")
         payload = {**self._event_user(data.event), "tier": data.event.tier}
         user_id = payload["user_id"]
         resubscribed_at = self._recent_resubscribes.get(user_id)
         if resubscribed_at is not None and time.monotonic() - resubscribed_at < self.SUBSCRIBE_HOLD_SECONDS:
+            log_ignored(IgnoreReason.DUPLICATE_EVENT, "subscribe", source="twitch_event", user=payload.get("user_login"))
             return
 
         async def deliver():
@@ -394,13 +403,13 @@ class TwitchClient:
 
     async def _on_chat_message(self, msg: ChatMessage):
         if msg.user.name.lower() in self.ignored_users:
-            logger.debug(f"Twitch Chat ignored user: {msg.user.name}")
+            log_ignored(IgnoreReason.IGNORED_USER, msg.text, source="twitch", user=msg.user.name)
             return
 
         display_name = getattr(msg.user, "display_name", None) or msg.user.name
         # An NG word in the text or the name drops the comment everywhere: screen, speech and AI.
         if self._contains_ng_word(msg.text, display_name, msg.user.name):
-            logger.debug(f"Twitch Chat filtered by NG word: {msg.user.name}")
+            log_ignored(IgnoreReason.NG_WORD, msg.text, source="twitch", user=msg.user.name)
             return
 
         text = msg.text
@@ -425,10 +434,12 @@ class TwitchClient:
         bits = getattr(msg, "bits", 0)
         if (isinstance(bits, int) and bits > 0 and self.react_to_bits
                 and self.is_eventsub_started and "cheer" not in self.missing_subscriptions):
+            log_ignored(IgnoreReason.BITS_DUPLICATE, text, source="twitch", user=display_name)
             return
 
         if self.wake_word_pattern:
             if not self.wake_word_pattern.search(text):
+                log_ignored(IgnoreReason.NO_WAKE_WORD, text, source="twitch", user=display_name)
                 return
 
         logger.info(f"Twitch Message matched: {msg.user.name}: {text}")
@@ -451,6 +462,8 @@ class TwitchClient:
         }
 
     async def _on_token_refresh(self, access_token: str, refresh_token: str):
+        register_secret(access_token)
+        register_secret(refresh_token)
         logger.info("Twitch access token refreshed.")
         self.access_token = access_token
         self.refresh_token = refresh_token

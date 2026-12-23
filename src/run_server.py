@@ -47,6 +47,12 @@ from core.interaction import InteractionController
 from core.mic_analyzer import MicAnalyzer
 from core.playback_coordinator import PlaybackCoordinator
 from core.constants import TWITCH_SESSION_ID, DEFAULT_UVICORN_PORT, DEFAULT_UVICORN_HOST
+from core.logsetup import current_uid, flush_logs, register_env_secrets, setup_logging
+from core.ignore import IgnoreReason, log_ignored
+
+# Before the server below is built, so its startup is logged.
+if __name__ == "__main__":
+    setup_logging()
 
 
 @dataclass
@@ -58,6 +64,8 @@ logger = logging.getLogger(__name__)
 
 # Seconds uvicorn waits for open connections before running the shutdown hooks.
 GRACEFUL_SHUTDOWN_SEC = 3
+# A turn that never finishes must not leave the microphone closed for good.
+MIC_TURN_LIMIT_SEC = 120
 # Last resort for an orphaned server whose shutdown hangs.
 FORCED_EXIT_SEC = 15
 
@@ -103,13 +111,13 @@ class InternalWebSocket:
 class ParceraServer(ParceraAvatarBase):
     def __init__(self):
         super().__init__()
-        self.config.setup_logging()
         self.tts_engine_manager = None
         self.stt_engine_manager = None
         self._warmup_task: Optional[asyncio.Task] = None
         self._twitch_task: Optional[asyncio.Task] = None
         self.mic_analyzer: Optional[MicAnalyzer] = None
         self.engine_errors: dict[str, str] = {}
+        self.mic_turn_deadline = 0.0
         # Held while starting, stopping or replacing an engine.
         self.engine_lock = asyncio.Lock()
 
@@ -360,6 +368,7 @@ class ParceraServer(ParceraAvatarBase):
 
 load_dotenv()
 load_dotenv(".env.config_path", override=True)
+register_env_secrets()
 
 parcera_server = ParceraServer()
 
@@ -375,12 +384,23 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
     def muted() -> bool:
         return bool(server.mic_analyzer and server.mic_analyzer.muted)
 
+    # Each utterance runs in its own task, so every line it logs carries this id.
+    current_uid.set(uuid.uuid4().hex[:12])
+    if mic_is_blocked(server):
+        log_ignored(IgnoreReason.AI_BUSY)
+        return
+    # From here until the reply has played, the microphone is closed.
+    server.mic_turn_deadline = time.monotonic() + MIC_TURN_LIMIT_SEC
     try:
         if muted():
+            log_ignored(IgnoreReason.MUTED)
             return
         result = await server.stt.recognize("parcera-mic-session", audio_data)
-        # Mute may have been pressed while STT was running; drop the text unlogged.
-        if not result.text or muted():
+        if not result.text:
+            return  # the recognizer wrapper logged why
+        # Mute may have been pressed while STT was running; the text is not recorded.
+        if muted():
+            log_ignored(IgnoreReason.MUTED)
             return
 
         text = result.text
@@ -395,6 +415,7 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
         coord = server.playback_coordinator
         ticket = coord.reserve("ai")
         utterance_id = ticket.utterance_id
+        logger.debug(f"Playback ticket {utterance_id}")
         try:
             await server._broadcast_json({
                 "type": "thinking",
@@ -434,6 +455,16 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
             coord.finish_ticket(ticket)
     except Exception as e:
         logger.error(f"MicAnalyzer STT error: {e}", exc_info=True)
+    finally:
+        server.mic_turn_deadline = 0.0
+
+
+def mic_is_blocked(server: ParceraServer) -> bool:
+    """True while a turn is being transcribed, answered or played (PRD "First-Wins")."""
+    return (
+        time.monotonic() < server.mic_turn_deadline
+        or server.playback_coordinator.ai_occupied()
+    )
 
 
 async def start_tts_engine(server: ParceraServer) -> None:
@@ -490,14 +521,17 @@ async def start_microphone(server: ParceraServer) -> None:
     mic = MicAnalyzer(asyncio.get_running_loop())
     mic.set_broadcast_callback(server._broadcast_json)
     mic.set_stt_callback(functools.partial(handle_mic_audio, server))
+    mic.set_busy_gate(functools.partial(mic_is_blocked, server))
     mic.set_threshold_db(vad_cfg.get("volume_db_threshold", -20.0))
     mic.set_muted(vad_cfg.get("start_muted", False))
     mic.set_mic_device(settings.get("app", {}).get("mic_device_id"))
     # Opening the device blocks while macOS shows its permission prompt.
-    await asyncio.to_thread(mic.start)
+    opened = await asyncio.to_thread(mic.start)
     # Settings may have been reloaded while the device was opening.
     mic.set_muted(server.config.settings.get("vad", {}).get("start_muted", False))
     server.mic_analyzer = mic
+    if opened is False:
+        raise RuntimeError("the input device could not be opened")
 
 
 async def start_runtime(server: ParceraServer) -> None:
@@ -506,9 +540,9 @@ async def start_runtime(server: ParceraServer) -> None:
     for name, start in (("tts", start_tts_engine), ("stt", start_stt_engine)):
         try:
             async with server.engine_lock:
-                await start(server)
+                async with startup_step(f"{name} engine"):
+                    await start(server)
         except Exception as e:
-            logger.error(f"{name.upper()} engine failed to start: {e}")
             server.engine_errors[name] = str(e)
 
     try:
@@ -518,7 +552,24 @@ async def start_runtime(server: ParceraServer) -> None:
 
     server._warmup_task = asyncio.create_task(server.warmup())
     server._twitch_task = asyncio.create_task(server.twitch_service.process_queue())
-    await start_microphone(server)
+    try:
+        async with startup_step("microphone"):
+            await start_microphone(server)
+    except RuntimeError:
+        pass  # recorded by the step; the rest of the app works without a mic
+
+
+@asynccontextmanager
+async def startup_step(name: str):
+    """Record how long a part of startup took, and whether it failed."""
+    logger.info(f"Startup: {name} ...")
+    started = time.monotonic()
+    try:
+        yield
+    except Exception as e:
+        logger.error(f"Startup: {name} failed after {time.monotonic() - started:.2f}s: {e}")
+        raise
+    logger.info(f"Startup: {name} done in {time.monotonic() - started:.2f}s")
 
 
 async def stop_runtime(server: ParceraServer, startup: asyncio.Task) -> None:
@@ -566,7 +617,12 @@ async def lifespan(app: FastAPI):
     logger.info("Server is ready and warming up Gemini...")
     startup = asyncio.create_task(start_runtime(parcera_server))
     yield
-    await stop_runtime(parcera_server, startup)
+    try:
+        await stop_runtime(parcera_server, startup)
+        logger.info("Server stopped.")
+    finally:
+        # uvicorn re-raises the stop signal afterwards, which skips atexit.
+        flush_logs()
 
 
 
@@ -712,4 +768,10 @@ if __name__ == "__main__":
             target=watch_parent, args=(int(parent_pid), _shutdown_orphaned_server), daemon=True
         ).start()
     # Without a limit, shutdown can wait forever on open WebSocket connections.
-    uvicorn.run(app, host=DEFAULT_UVICORN_HOST, port=port, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SEC)
+    uvicorn.run(
+        app,
+        host=DEFAULT_UVICORN_HOST,
+        port=port,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SEC,
+        log_config=None,  # keep our handlers
+    )

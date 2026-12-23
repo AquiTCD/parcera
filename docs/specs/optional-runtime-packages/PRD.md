@@ -1,5 +1,7 @@
 # PRD: Optional Runtime Packages & Lazy Import Optimization
 
+> **廃止**: オンデマンドインストールの対象（Moonshine / Faster-Whisper）とインストール機能は削除しました。以下は経緯の記録です。
+
 ## 1. 目的 (Objective)
 
 アプリバンドルサイズと起動時メモリ使用量を削減する。

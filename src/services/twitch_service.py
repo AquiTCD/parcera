@@ -1,9 +1,12 @@
 import asyncio
 import logging
 import re
+import uuid
 from aiavatar.sts.models import STSRequest
 from core.constants import TWITCH_SESSION_ID
 from core.chat_logger import chat_logger
+from core.ignore import IgnoreReason, log_ignored
+from core.logsetup import current_uid
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +48,7 @@ class TwitchService:
         weight = sum(2 if "\u4e00" <= c <= "\u9fff" else 1 for c in clean_text)
         return base + (weight * spw)
 
-    async def should_process(self, user_name: str) -> bool:
+    async def should_process(self, user_name: str, text: str = "") -> bool:
         now = asyncio.get_event_loop().time()
         twitch_cfg = self.server.config.get("twitch", {})
         
@@ -53,24 +56,24 @@ class TwitchService:
         user_cd = float(twitch_cfg.get("user_cooldown", self.USER_COOLDOWN_DEFAULT))
         last_user_time = self.last_user_response_times.get(user_name.lower(), 0.0)
         if now - last_user_time < user_cd:
-            logger.debug(f"Twitch: User {user_name} is on cooldown.")
+            log_ignored(IgnoreReason.USER_COOLDOWN, text, source="twitch", user=user_name)
             return False
             
         # Global cooldown 
         global_cd = float(twitch_cfg.get("global_cooldown", self.GLOBAL_COOLDOWN_DEFAULT))
         if now - self.last_global_response_time < global_cd:
-            logger.debug(f"Twitch: Global response cooldown active.")
+            log_ignored(IgnoreReason.GLOBAL_COOLDOWN, text, source="twitch", user=user_name)
             return False
             
         # Check if AI is busy with Training
         if self.server.is_busy(source="training"):
-            logger.debug(f"Twitch: Muted because AI is busy with Training.")
+            log_ignored(IgnoreReason.AI_BUSY_TRAINING, text, source="twitch", user=user_name)
             return False
             
         return True
 
     async def enqueue(self, user_name: str, text: str, event_type: str = "chat"):
-        if not await self.should_process(user_name):
+        if not await self.should_process(user_name, text):
             return
 
         twitch_cfg = self.server.config.get("twitch", {})
@@ -79,9 +82,9 @@ class TwitchService:
         # If queue is full, discard the oldest
         if self.queue.qsize() >= max_q:
             try:
-                self.queue.get_nowait()
+                oldest_user, oldest_text, *_ = self.queue.get_nowait()
                 self.queue.task_done()
-                logger.debug("Twitch Queue: Discarded oldest message (Max size reached)")
+                log_ignored(IgnoreReason.QUEUE_FULL, oldest_text, source="twitch", user=oldest_user)
             except asyncio.QueueEmpty:
                 pass
 
@@ -94,6 +97,7 @@ class TwitchService:
         while True:
             try:
                 user_name, text, event_type, timestamp = await self.queue.get()
+                current_uid.set(uuid.uuid4().hex[:12])  # one id per queued event
                 now = asyncio.get_event_loop().time()
                 
                 twitch_cfg = self.server.config.get("twitch", {})
@@ -101,7 +105,7 @@ class TwitchService:
 
                 # Check expiry
                 if now - timestamp > expiry:
-                    logger.info(f"Twitch Queue: Discarding expired message from <{user_name}>")
+                    log_ignored(IgnoreReason.EXPIRED, text, source="twitch", user=user_name)
                     self.queue.task_done()
                     continue
 
@@ -133,6 +137,20 @@ class TwitchService:
             if ws:
                 await ws.send_json({"session_id": TWITCH_SESSION_ID, **kwargs})
 
+    async def _on_final(self, response):
+        """The controller logs the reply; do it here only when there is none."""
+        controller = getattr(self.server, "controller", None)
+        if controller is None:
+            chat_logger.log_ai(response.text)
+            return
+        from dataclasses import dataclass
+
+        @dataclass
+        class MockResp:
+            session_id: str
+
+        await controller.on_response(MockResp(TWITCH_SESSION_ID), response)
+
     async def _invoke_response(self, user_name: str, text: str, event_type: str = "chat", audio_delay: float = 0.0, is_delayed: bool = False):
         context_prefix = f"[Twitch {event_type.capitalize()}]"
         full_text = f"{context_prefix} {user_name}: {text}"
@@ -154,6 +172,7 @@ class TwitchService:
             use_coord = getattr(coord, "_is_playback_coordinator", False) is True
             ticket = coord.reserve("ai") if use_coord else None
             utterance_id = ticket.utterance_id if ticket is not None else None
+            logger.debug(f"Playback ticket {utterance_id}")
 
             try:
                 # 2. Trigger thinking signal via helper
@@ -189,12 +208,7 @@ class TwitchService:
                             msg["audio_data"] = base64.b64encode(r.audio_data).decode()
                         await self._send_ui_signal(**msg)
                         if r.type == "final":
-                            chat_logger.log_ai(r.text)
-                            if hasattr(self.server, "controller"):
-                                from dataclasses import dataclass
-                                @dataclass
-                                class MockResp: session_id: str
-                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+                            await self._on_final(r)
 
                     if ack_ids:
                         await coord.wait_playback_done(ticket)
@@ -207,12 +221,7 @@ class TwitchService:
 
                         # 4. Log AI response when final
                         if r.type == "final":
-                            chat_logger.log_ai(r.text)
-                            if hasattr(self.server, "controller"):
-                                from dataclasses import dataclass
-                                @dataclass
-                                class MockResp: session_id: str
-                                await self.server.controller.on_response(MockResp(TWITCH_SESSION_ID), r)
+                            await self._on_final(r)
             finally:
                 if use_coord and ticket is not None:
                     coord.finish_ticket(ticket)
@@ -319,6 +328,8 @@ class TwitchService:
             detail = self._event_detail(event_type, data)
             if detail and self._should_react(event_type):
                 await self.enqueue(user_name, detail, event_type=event_type)
+            elif detail:
+                log_ignored(IgnoreReason.REACT_DISABLED, detail, source="twitch_event", user=user_name)
 
         if enabled:
             self.server.twitch_client.on_stream_online_callback = stream_online_callback

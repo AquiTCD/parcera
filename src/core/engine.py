@@ -1,17 +1,46 @@
 import asyncio
 import os
+import re
 import signal
 import subprocess
+from collections import deque
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 import httpx
 import logging
 
 logger = logging.getLogger(__name__)
+output_logger = logging.getLogger(f"{__name__}.output")
 
 # Engines such as AivisSpeech 1.3.0 take ~30s on first launch (model/BERT cache warm-up).
 START_TIMEOUT_SEC = 60
 STOP_TIMEOUT_SEC = 5
+
+# A progress bar that has not reached 100% yet.
+_UNFINISHED_PROGRESS = re.compile(r"(?<!\d)\d{1,2}%\s*\|")
+
+
+async def _drain(stream, tail: deque) -> None:
+    """Log an engine's output line by line, keeping the last lines in `tail`."""
+    if stream is None:
+        return
+    pending = b""
+    while True:
+        chunk = await stream.read(4096)
+        # Progress bars end lines with a bare carriage return.
+        *parts, pending = re.split(rb"([\r\n])", pending + chunk)
+        lines = list(zip(parts[::2], parts[1::2]))
+        if not chunk:
+            lines.append((pending, b""))
+        for raw, end in lines:
+            line = raw.decode("utf-8", errors="replace").strip()
+            # Only a redrawn bar is noise. A line that ends for real may carry an
+            # error printed onto the bar, so it is kept whole.
+            if line and not (end == b"\r" and _UNFINISHED_PROGRESS.search(line)):
+                tail.append(line)
+                output_logger.debug(line)
+        if not chunk:
+            return
 
 
 def resolve_engine_path(engine_path):
@@ -255,21 +284,22 @@ class TTSEngineManager:
             self.engine_path,
             *self.args,
             env=proc_env,
-            stdout=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
+        # Read both for as long as the engine lives: a full pipe blocks it.
+        errors: deque = deque(maxlen=20)
+        self._drains = [
+            asyncio.create_task(_drain(self.process.stdout, deque(maxlen=1))),
+            asyncio.create_task(_drain(self.process.stderr, errors)),
+        ]
 
         # Wait for engine to be ready
         logger.info("Waiting for TTS Engine to be ready...")
         for _ in range(START_TIMEOUT_SEC):
             if self.process.returncode is not None:
-                stderr_tail = ""
-                if self.process.stderr is not None:
-                    try:
-                        raw = await self.process.stderr.read()
-                        stderr_tail = raw.decode("utf-8", errors="replace").strip()[-500:]
-                    except Exception:
-                        pass
+                await asyncio.wait(self._drains, timeout=1)
+                stderr_tail = "\n".join(errors)[-500:]
                 msg = f"TTS Engine exited early with code {self.process.returncode}"
                 if stderr_tail:
                     msg = f"{msg}: {stderr_tail}"

@@ -255,7 +255,7 @@ TTSの使用モデルと音声パラメーターを設定する。APIキー・�
 
 | 設定項目 | 説明 |
 |---------|------|
-| プロバイダー選択 | faster-whisper / Moonshine / Google Cloud Speech / Azure Speech から選択 |
+| プロバイダー選択 | speech.cpp / Google Cloud Speech / Azure Speech から選択 |
 | プロバイダー固有設定 | 選択プロバイダーに応じて表示（APIキー・モデル・デバイス 等） |
 
 ##### TTS接続設定

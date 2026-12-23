@@ -3,6 +3,7 @@ import re
 import logging
 import math
 from typing import List, Dict, Optional, Tuple
+from core.ignore import IgnoreReason
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,8 @@ class ResponseWeightFilter:
         logger.info(f"ResponseFilter Updated: Sensitivity='{self.sensitivity}' (mid={self.midpoint}, slope={self.slope}, max={self.max_prob})")
 
     def should_respond(self, text: str) -> bool:
+        """When False, `last_reason` says why."""
+        self.last_reason = IgnoreReason.EMPTY_RESULT
         if not text:
             return False
 
@@ -80,7 +83,7 @@ class ResponseWeightFilter:
         # Remove punctuation and whitespace for robust matching
         normalized_text = re.sub(r'[^\w\sぁ-んァ-ヶー一-龠]|[\s]', '', text)
         if normalized_text in self.ignore_sentences:
-            logger.info(f"Filter: Ignored scheduled sentence: {text} (normalized: {normalized_text})")
+            self.last_reason = IgnoreReason.IGNORE_SENTENCE
             return False
 
         # 1. Check Force Keywords (Always 100%)
@@ -94,7 +97,7 @@ class ResponseWeightFilter:
 
         # Always ignore short utterances (weighted length <= 1)
         if length <= 1:
-            logger.debug(f"Filter: Ignored short utterance (len={length})")
+            self.last_reason = IgnoreReason.SHORT_TEXT
             return False
 
         # Sigmoid function
@@ -102,6 +105,7 @@ class ResponseWeightFilter:
 
         rolled = random.random()
         decision = rolled < probability
+        self.last_reason = None if decision else IgnoreReason.PROBABILITY
 
         log_level = logging.INFO if decision else logging.DEBUG
         logger.log(log_level, f"Filter: Decision={decision} (Prob={probability:.2f}, Roll={rolled:.2f}, WLen={length}, Sens={self.sensitivity})")

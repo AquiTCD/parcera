@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn default_yaml_has_expected_keys() {
         let v = parse_default_yaml().unwrap();
-        assert_eq!(v["log_level"], "INFO");
+        assert_eq!(v["log_retention_days"], 30);
         assert_eq!(v["app"]["port"], 8676);
         assert!(v["llm"].is_object());
         assert!(v["tts"].is_object());

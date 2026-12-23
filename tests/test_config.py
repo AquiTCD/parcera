@@ -4,13 +4,14 @@ from src.core.config import ParceraConfig
 
 def test_config_load_defaults():
     # Mocking file read to simulate a default config
-    dummy_yaml = "verbose: true\nlog_level: DEBUG"
+    dummy_yaml = "profile_mode: true\nlog_level: DEBUG"
     with patch("builtins.open", mock_open(read_data=dummy_yaml)):
         with patch("os.path.exists", return_value=True):
             with patch("os.path.getmtime", return_value=123.456):
                 config = ParceraConfig(settings_path="test_settings.yaml")
-                assert config.verbose is True
-                assert config.get("log_level") == "DEBUG"
+                assert config.profile_mode is True
+                # A leftover log_level no longer changes anything.
+                assert config.verbose is False
 
 def test_config_get_with_default():
     dummy_yaml = "llm:\n  provider: gemini"

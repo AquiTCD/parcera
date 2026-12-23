@@ -309,10 +309,15 @@ export type ServerMessage =
   | { type: 'twitch_tts_play'; utterance_id: string; audio_data: string; text?: string };
 
 /** Log message from the Python sidecar process */
-export interface SidecarLogMessage {
-  source: 'stdout' | 'stderr';
-  text: string;
-  timestamp: string;
+/** One line of the app log, as written by src-tauri/src/logging.rs. */
+export interface LogRecord {
+  ts: string;
+  level: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+  cat: 'lifecycle' | 'conversation' | 'trace' | 'integration' | 'config' | 'external';
+  src: string;
+  uid?: string;
+  msg: string;
+  data?: Record<string, unknown>;
 }
 
 export interface ModelDownloadProgress {

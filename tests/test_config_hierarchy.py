@@ -23,8 +23,7 @@ llm:
     # 3. config.json (User override)
     user_config_json = """
 {
-  "verbose": true,
-  "log_level": "DEBUG",
+  "profile_mode": true,
   "response_sensitivity": "high",
   "llm": {
     "provider": "openai"
@@ -57,8 +56,8 @@ llm:
         config = ParceraConfig(settings_path="config.json")
         
         # Check hierarchy
-        # From User: verbose=True, sensitivity=high, llm.provider=openai
-        assert config.verbose is True
+        # From User: profile_mode=True, sensitivity=high, llm.provider=openai
+        assert config.profile_mode is True
         assert config.get("response_sensitivity") == "high"
         assert config.get("llm").get("provider") == "openai"
         

@@ -1,4 +1,6 @@
-# PRD/TRD: Moonshine STT Integration [APPROVED]
+# PRD/TRD: Moonshine STT Integration [DEPRECATED]
+
+> **廃止**: Moonshine は削除しました。ローカル STT は speech.cpp だけです。以下は経緯の記録です。
 
 ## 1. 目的 (Objective)
 Google DeepMind (Moonshine AI) が公開した新世代の ASR モデル **Moonshine** を Parcera に統合し、特にユーザーの「短い発話」に対するレスポンス速度を極限まで高める。

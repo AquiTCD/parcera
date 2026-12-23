@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod logging;
 pub mod python_client;
 pub mod settings_store;
 pub mod sidecar;
@@ -7,25 +8,24 @@ pub mod types;
 
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use settings_store::SettingsStore;
 use sidecar::SidecarManager;
 use twitch::token_store::TwitchTokenStore;
-use types::LogManager;
 use tauri_plugin_shell::process::CommandChild;
 
 #[derive(Clone)]
 pub struct AppState {
     pub settings: Arc<Mutex<SettingsStore>>,
-    pub log_manager: Arc<LogManager>,
     pub twitch_tokens: Arc<TwitchTokenStore>,
     pub python_child: Arc<Mutex<Option<CommandChild>>>,
 }
 
 pub fn run() {
-    env_logger::init();
-    log::info!("[Parcera] Starting (RUST_LOG={})", std::env::var("RUST_LOG").unwrap_or_else(|_| "unset".into()));
+    // Records are held in memory until the data directory is known.
+    logging::install();
+    log::info!("[Parcera] Starting v{}", env!("CARGO_PKG_VERSION"));
 
     // Read the default YAML to determine frontend_port before the Tauri builder
     // is constructed (tauri-plugin-localhost requires the port at registration time).
@@ -56,7 +56,16 @@ pub fn run() {
 
             let tokens_path = data_dir.join("twitch_tokens.json");
 
-            let log_manager = Arc::new(LogManager::new());
+            // Secrets are registered before the first line reaches a file.
+            let settings_data = store.get_all();
+            logging::sink().register_secrets(&settings_data);
+            TwitchTokenStore::new(tokens_path.clone()).load();
+            let publish = app.handle().clone();
+            logging::sink().set_listener(move |record| {
+                let _ = publish.emit("sidecar-log", record);
+            });
+            logging::sink().attach(data_dir.join("logs"), logging::retention_days(&settings_data));
+
             let port = store.get_port();
             let config_path = data_dir.join("config.json")
                 .to_string_lossy()
@@ -67,7 +76,6 @@ pub fn run() {
 
             let state = AppState {
                 settings: Arc::new(Mutex::new(store)),
-                log_manager: log_manager.clone(),
                 twitch_tokens,
                 python_child: python_child.clone(),
             };
@@ -155,7 +163,7 @@ pub fn run() {
             let paths = sidecar::resolve_paths(app.handle());
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                SidecarManager::new(log_manager, config_path, port, paths, python_child)
+                SidecarManager::new(config_path, port, paths, python_child)
                     .start(app_handle)
                     .await;
             });

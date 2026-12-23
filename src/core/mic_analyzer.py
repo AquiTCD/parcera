@@ -18,6 +18,8 @@ from typing import Any, Coroutine, Optional, Callable
 
 import numpy as np
 
+from core.ignore import IgnoreReason, log_ignored
+
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
@@ -57,6 +59,8 @@ class MicAnalyzer:
         # Written by the event loop, read by the audio thread. Only the audio thread
         # touches the VAD state.
         self.muted: bool = False
+        self._busy_gate: Callable[[], bool] = lambda: False
+        self._blocked_speech: bool = False
 
         # Callbacks (set before calling start())
         self._stt_callback: Optional[Callable[[bytes], Coroutine[Any, Any, None]]] = None
@@ -76,6 +80,13 @@ class MicAnalyzer:
     def set_mic_device(self, device: Optional[str]) -> None:
         self._mic_device = None if (not device or device == 'default') else device
 
+    def set_busy_gate(self, is_busy: Callable[[], bool]) -> None:
+        """While `is_busy` is true, audio is dropped before STT (PRD "First-Wins").
+
+        Called from the audio thread. It also keeps the AI from hearing itself.
+        """
+        self._busy_gate = is_busy
+
     def set_muted(self, muted: bool) -> None:
         """While muted, audio is never buffered or sent to STT."""
         self.muted = bool(muted)
@@ -88,7 +99,8 @@ class MicAnalyzer:
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
-    def start(self) -> None:
+    def start(self) -> bool:
+        """Open the input device. False if it could not be opened (already logged)."""
         try:
             import sounddevice as sd  # type: ignore[import-untyped]  # lazy import — optional dependency
             self._stream = sd.InputStream(
@@ -106,6 +118,8 @@ class MicAnalyzer:
             )
         except Exception as e:
             logger.error(f"MicAnalyzer failed to start: {e}")
+            return False
+        return True
 
     def stop(self) -> None:
         if self._stream:
@@ -144,8 +158,17 @@ class MicAnalyzer:
 
         # --- Energy VAD for STT ---
         if self.muted:
+            if self._is_speaking:
+                log_ignored(IgnoreReason.MUTED)
+            self._reset_vad()
+        elif self._busy_gate():
+            # Once per stretch of speech, not once per chunk.
+            if speaking and not self._blocked_speech:
+                log_ignored(IgnoreReason.AI_BUSY)
+                self._blocked_speech = True
             self._reset_vad()
         elif self._stt_callback:
+            self._blocked_speech = False
             if speaking:
                 self._is_speaking = True
                 self._silence_count = 0
@@ -174,10 +197,7 @@ class MicAnalyzer:
                             self._loop,
                         )
                     else:
-                        logger.debug(
-                            f"VAD: skipped flush — only {self._speech_chunk_count} "
-                            f"speech chunks (min={MIN_SPEECH_CHUNKS})"
-                        )
+                        log_ignored(IgnoreReason.TOO_SHORT_AUDIO)
                     self._vad_buffer = []
                     self._is_speaking = False
                     self._silence_count = 0

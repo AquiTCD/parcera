@@ -7,7 +7,7 @@ Python 3.11+ 上で動作し、FastAPI による WebSocket サーバーを介し
 - **Core Framework**: `aiavatar` (Python package)
 - **API Framework**: FastAPI / WebSockets
 - **LLM**: Gemini API (Google), OpenAI API
-- **STT**: `faster-whisper` (Local), Google Cloud STT, Azure STT
+- **STT**: speech.cpp (Local), Google Cloud STT, Azure STT
 - **TTS**: Voicevox / AivisSpeech (Local API)
 
 ## 2. 実装詳細 (Implementation Details)

@@ -1,5 +1,7 @@
 # TRD: Optional Runtime Packages & Lazy Import Optimization
 
+> **廃止**: オンデマンドインストールの対象（Moonshine / Faster-Whisper）とインストール機能は削除しました。以下は経緯の記録です。
+
 ## 1. Overview
 
 アプリバンドルから Optional なライブラリを除外し、ユーザーのプロバイダー選択に応じてオンデマンドでダウンロード・インストールする仕組みを構築する。合わせて、不要ライブラリの起動時ロードを lazy import で回避する。

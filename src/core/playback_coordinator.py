@@ -50,6 +50,7 @@ class PlaybackTicket:
     active: bool = False
     cancelled: bool = False
     finished: bool = False
+    dropped: bool = False  # pushed out of a full queue
 
 
 class PlaybackCoordinator:
@@ -77,6 +78,14 @@ class PlaybackCoordinator:
     @property
     def is_playing(self) -> bool:
         return bool(self._queue)
+
+    def ai_occupied(self) -> bool:
+        """An AI answer is being made or played, or other speech is audible now.
+
+        Safe to call from the audio thread.
+        """
+        tickets = list(self._queue)
+        return any(t.kind == "ai" for t in tickets) or bool(tickets and tickets[0].playback_started)
 
     def count_pending_tts(self) -> int:
         return sum(1 for t in self._queue if not t.active and t.kind == "tts" and not t.cancelled)
@@ -111,6 +120,7 @@ class PlaybackCoordinator:
                 if dropped is None:
                     break
                 dropped.cancelled = True
+                dropped.dropped = True
                 dropped.finished = True
                 dropped.ready_event.set()
                 dropped.done_event.set()

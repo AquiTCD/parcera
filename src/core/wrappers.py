@@ -4,6 +4,7 @@ import time
 from typing import AsyncGenerator, Callable, Optional, List, Dict, Any
 import httpx
 from aiavatar.sts.llm import LLMService
+from core.ignore import IgnoreReason, log_ignored
 
 logger = logging.getLogger(__name__)
 
@@ -309,7 +310,7 @@ class ParceraSTTWrapper(_LazyCooldownMixin):
     async def recognize(self, session_id: str, data: bytes):
         # 1. Busy Check
         if self.is_busy_handler and self.is_busy_handler(session_id):
-            logger.info(f"STT Wrapper: AI is busy. Ignoring input for session {session_id} (First-Wins).")
+            log_ignored(IgnoreReason.AI_BUSY)
             # Return empty result structure compatible with aiavatar
             from aiavatar.sts.stt.base import SpeechRecognitionResult
             return SpeechRecognitionResult(text="")
@@ -344,6 +345,7 @@ class ParceraSTTWrapper(_LazyCooldownMixin):
                         raise
         except Exception as e:
             logger.error(f"STT Wrapper: Error during delegation: {e}")
+            log_ignored(IgnoreReason.STT_ERROR)
             if self.set_busy_handler:
                 self.set_busy_handler(session_id, False)
             from aiavatar.sts.stt.base import SpeechRecognitionResult
@@ -362,7 +364,10 @@ class ParceraSTTWrapper(_LazyCooldownMixin):
 
             # Filtering happens AFTER the callback so the text can be logged
             if is_filtered:
-                logger.debug(f"STT Wrapper: Ignored by filter (Silence Mode): {len(result_text)} chars")
+                reason = getattr(self.response_filter, "last_reason", None)
+                if not isinstance(reason, IgnoreReason):
+                    reason = IgnoreReason.PROBABILITY
+                log_ignored(reason, result_text)
                 if self.set_busy_handler:
                     self.set_busy_handler(session_id, False)
                 from aiavatar.sts.stt.base import SpeechRecognitionResult
@@ -370,6 +375,7 @@ class ParceraSTTWrapper(_LazyCooldownMixin):
 
         else:
             # Result text is empty (silence/noise)
+            log_ignored(IgnoreReason.EMPTY_RESULT)
             if self.set_busy_handler:
                 self.set_busy_handler(session_id, False)
 

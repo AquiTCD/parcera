@@ -39,6 +39,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 import { DeveloperSection } from '../components/sections/DeveloperSection';
+import { api } from '@/lib/api';
 
 const dummySettings = {
   log_level: 'INFO',
@@ -92,14 +93,11 @@ describe('DeveloperSection', () => {
       expect(screen.getByText('ログ設定')).toBeInTheDocument();
     });
 
-    it('renders log level selector', () => {
+    it('shows the message of each log record', async () => {
+      const record = { ts: '2026-01-01T00:00:00+09:00', level: 'INFO', cat: 'conversation', src: 'x', msg: 'こんにちは' };
+      vi.mocked(api.getLogHistory).mockResolvedValueOnce([record as any]);
       render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/ログ出力レベル/)).toBeInTheDocument();
-    });
-
-    it('renders simple log mode toggle', () => {
-      render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/シンプルログモード/)).toBeInTheDocument();
+      expect(await screen.findByText('こんにちは')).toBeInTheDocument();
     });
 
     it('renders performance log toggle', () => {

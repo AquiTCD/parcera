@@ -1,9 +1,7 @@
 # General Application Settings
 # ==========================================
-verbose: false         # Show detailed debug logs
 profile_mode: false    # Enable performance logging ([PERF]) to measure latency
-simple_log: true       # If true, only chat logs are shown in terminal
-log_level: "INFO"      # Logging level: DEBUG, INFO, WARNING, ERROR
+log_retention_days: 30 # Days of logs to keep: 7, 30, 90 or 0 (never delete)
 # Interaction Pipeline Settings
 # ==========================================
 merge_request_threshold: 0.6  # [Seconds] Wait time after STT before LLM starts.

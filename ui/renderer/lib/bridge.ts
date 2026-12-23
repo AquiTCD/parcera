@@ -1,8 +1,8 @@
-import type { ParceraSettings } from '../../shared/types';
+import type { ParceraSettings, LogRecord } from '../../shared/types';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
-export type LogEntry = { source: 'stdout' | 'stderr'; text: string; timestamp: string };
+export type LogEntry = LogRecord;
 
 export type TwitchStatus = {
   initialized: boolean;
