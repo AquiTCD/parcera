@@ -238,7 +238,6 @@ export interface AppSettings {
   frontend_port?: number;
   ai_audio_sample_rate?: number;
   ai_playback_sample_rate?: number;
-  gpu_acceleration?: boolean;
   mic_device_id?: string;            // Selected microphone device ID
   windows?: Record<string, WindowConfig>;
 }

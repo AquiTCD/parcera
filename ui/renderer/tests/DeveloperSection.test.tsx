@@ -48,7 +48,6 @@ const dummySettings = {
   app: {
     port: 8676,
     ai_audio_sample_rate: 16000,
-    gpu_acceleration: true,
     windows: {},
   },
   avatars: {
@@ -120,9 +119,9 @@ describe('DeveloperSection', () => {
       expect(screen.getByText(/WebSocketポート番号/)).toBeInTheDocument();
     });
 
-    it('renders GPU acceleration toggle', () => {
+    it('does not offer the GPU toggle, which had no effect under Tauri', () => {
       render(<DeveloperSection {...mockProps} />);
-      expect(screen.getByText(/GPUアクセラレーション/)).toBeInTheDocument();
+      expect(screen.queryByText(/GPUアクセラレーション/)).not.toBeInTheDocument();
     });
 
     it('renders debug info display toggle (moved from VisualTab)', () => {

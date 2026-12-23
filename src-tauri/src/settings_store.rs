@@ -134,10 +134,10 @@ mod tests {
 
     #[test]
     fn set_preserves_sibling_keys() {
-        let mut data = json!({ "app": { "port": 8676, "gpu_acceleration": true } });
+        let mut data = json!({ "app": { "port": 8676, "mic_device_id": "default" } });
         set_nested_value(&mut data, "app.port", json!(9000));
         assert_eq!(data["app"]["port"], json!(9000));
-        assert_eq!(data["app"]["gpu_acceleration"], json!(true));
+        assert_eq!(data["app"]["mic_device_id"], json!("default"));
     }
 
     // ── parse_default_yaml ───────────────────────────────────────────────────

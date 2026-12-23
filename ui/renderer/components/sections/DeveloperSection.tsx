@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { SectionProps } from './types';
-import { FieldRow, RestartBadge } from './shared';
+import { FieldRow } from './shared';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
@@ -185,17 +185,6 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               </SelectContent>
             </Select>
           </FieldRow>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>GPUアクセラレーション<RestartBadge /></Label>
-              <p className="text-xs text-muted-foreground">OBSキャプチャで問題がある場合はOFFにして再起動。</p>
-            </div>
-            <Switch
-              checked={settings.app?.gpu_acceleration ?? true}
-              onCheckedChange={(v) => updateNested('app', 'gpu_acceleration', v)}
-            />
-          </div>
 
           <div className="flex items-center justify-between">
             <div>

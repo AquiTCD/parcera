@@ -83,7 +83,6 @@ const dummySettings = {
     port: 8676,
     windows: { user: {}, ai: {} },
     ai_audio_sample_rate: 16000,
-    gpu_acceleration: true,
   },
   ai_profile: { name: 'テスト' },
   user_profile: { name: 'User', mode: 'conversation' },
