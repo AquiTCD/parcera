@@ -165,3 +165,38 @@ def test_path_traversal_in_filename_returns_403(tmp_path):
 
     response = client.get("/config/obs-asset/user/..%2F..%2Fetc%2Fpasswd")
     assert response.status_code in (403, 404)
+
+
+def test_reload_rejects_browser_origin():
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.routers.config_router import create_config_router
+
+    server = MagicMock()
+    app = FastAPI()
+    app.include_router(create_config_router(lambda: server))
+
+    res = TestClient(app).post("/config/reload", json={}, headers={"Origin": "https://evil.example"})
+
+    assert res.status_code == 403
+    server.config.refresh.assert_not_called()
+
+
+def test_obs_asset_serves_images_only(tmp_path):
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.routers.config_router import create_config_router
+
+    (tmp_path / "secret.txt").write_text("secret")
+    server = MagicMock()
+    server.config.get.return_value = {"user": {"assets_dir": str(tmp_path)}}
+    app = FastAPI()
+    app.include_router(create_config_router(lambda: server))
+
+    assert TestClient(app).get("/config/obs-asset/user/secret.txt").status_code == 404

@@ -16,6 +16,7 @@ from core.speech_runtime import DEFAULT_STT_MODEL, get_speech_status
 logger = logging.getLogger(__name__)
 
 _SENSITIVE_PROVIDER_KEYS = frozenset({"api_key", "client_secret"})
+_IMAGE_SUFFIXES = frozenset({".png", ".gif", ".webp", ".jpg", ".jpeg"})
 
 
 def _strip_credentials(settings: dict) -> dict:
@@ -132,7 +133,7 @@ def create_config_router(get_server):
         except ValueError:
             raise HTTPException(status_code=403, detail="Access denied")
 
-        if not file_path.exists():
+        if file_path.suffix.lower() not in _IMAGE_SUFFIXES or not file_path.is_file():
             raise HTTPException(status_code=404, detail="Asset not found")
 
         return FileResponse(file_path)
@@ -161,6 +162,9 @@ def create_config_router(get_server):
 
     @router.post("/reload")
     async def reload_config(request: Request):
+        # Only the Tauri backend calls this; browsers always send Origin on POST.
+        if "origin" in request.headers:
+            raise HTTPException(status_code=403, detail="Browser requests are not allowed")
         server = get_server()
         try:
             new_settings = await request.json()
