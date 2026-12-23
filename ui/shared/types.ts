@@ -139,11 +139,9 @@ export interface STTFallbackSettings {
   provider?: string;
   cooldown_seconds?: number;
   providers?: {
-    faster_whisper?: STTProviderConfig;
     speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;
-    moonshine?: STTProviderConfig;
     [key: string]: STTProviderConfig | undefined;
   };
 }
@@ -153,7 +151,6 @@ export interface STTSettings {
   ignore_sentences?: string[];           // Phrases to ignore after STT
   dictionary?: STTDictionarySettings;    // New field for Whisper tuning
   providers?: {
-    faster_whisper?: STTProviderConfig;
     speech_cpp?: STTProviderConfig;
     google?: STTProviderConfig;
     azure?: STTProviderConfig;

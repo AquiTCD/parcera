@@ -100,7 +100,7 @@ class TwitchTTSService:
         """Validate, format, reserve a FIFO ticket, and dispatch background synth+playback."""
         settings = self.server.config.settings
         tts_root = settings.get("tts", {})
-        provider = tts_root.get("provider", "aivisspeech")
+        provider = tts_root.get("provider", "speech_cpp")
         if provider != "speech_cpp":
             logger.info("TwitchTTS skipped (provider_not_speech_cpp: %s): <%s> %s", provider, user_name, text)
             return {"queued": False, "reason": "provider_not_speech_cpp"}

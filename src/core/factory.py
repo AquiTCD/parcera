@@ -7,8 +7,6 @@ from aiavatar.sts.stt.google import GoogleSpeechRecognizer
 from aiavatar.sts.stt.azure import AzureSpeechRecognizer
 from aiavatar.sts.tts.google import GoogleSpeechSynthesizer # Fixed import
 from core.config import ParceraConfig
-from core.stt import NoOpRecognizer
-from core.optional_packages import is_installed
 from core.platform_utils import IS_WINDOWS
 from core.tts import FineTunedVoicevoxTTS, OpenAICompatibleTTS
 from core.gemini import FixedGeminiService
@@ -102,59 +100,6 @@ class ParceraComponentFactory:
         )
 
     def _build_stt_recognizer(self, provider: str, providers: dict, on_recognized_callback=None):
-        if provider == "faster_whisper":
-            if not is_installed("faster_whisper"):
-                logger.warning(
-                    "STT: faster_whisper optional packages not installed. "
-                    "Select faster_whisper in Settings and click Download."
-                )
-                return NoOpRecognizer(debug=self.config.verbose)
-            from core.stt import KotobaWhisperRecognizer  # lazy: only when faster_whisper is selected
-            fw_cfg = providers.get("faster_whisper", {})
-            whisper_vad_filter = fw_cfg.get("whisper_vad_filter", False)
-            device = fw_cfg.get("device", "cpu")
-            compute_type = fw_cfg.get("compute_type", "int8")
-
-            # CTranslate2 (faster-whisper backend) does not support 'mps'.
-            if device == "mps":
-                logger.info("STT: 'mps' is not supported by CTranslate2. Using 'cpu' with 'int8' instead.")
-                device = "cpu"
-                compute_type = "int8"
-
-            try:
-                return KotobaWhisperRecognizer(
-                    model_name=fw_cfg.get("model", "longisland3/kotoba-whisper-v2.2-faster"),
-                    device=device,
-                    compute_type=compute_type,
-                    initial_prompt=self.config.full_stt_prompt,
-                    whisper_vad_filter=whisper_vad_filter,
-                    on_recognized_callback=on_recognized_callback,
-                    debug=self.config.verbose
-                )
-            except Exception as e:
-                logger.warning(f"STT: Failed to load model (not downloaded yet?). STT disabled until model is downloaded via Settings. Error: {e}")
-                return NoOpRecognizer(debug=self.config.verbose)
-
-        if provider == "moonshine":
-            if not is_installed("moonshine"):
-                logger.warning(
-                    "STT: moonshine optional packages not installed. "
-                    "Select moonshine in Settings and click Download."
-                )
-                return NoOpRecognizer(debug=self.config.verbose)
-            from core.stt import MoonshineRecognizer  # lazy: only when moonshine is selected
-            ms_cfg = providers.get("moonshine", {})
-            try:
-                return MoonshineRecognizer(
-                    model_name=ms_cfg.get("model", "base-ja"),
-                    flags=int(ms_cfg.get("flags", 0)),
-                    on_recognized_callback=on_recognized_callback,
-                    debug=self.config.verbose
-                )
-            except Exception as e:
-                logger.warning(f"STT: Failed to load Moonshine model: {e}")
-                return NoOpRecognizer(debug=self.config.verbose)
-
         if provider == "speech_cpp":
             from core.stt import SpeechCppRecognizer
             sc_cfg = providers.get("speech_cpp", {})
@@ -200,7 +145,7 @@ class ParceraComponentFactory:
 
     def build_stt(self, on_recognized_callback=None, is_busy_handler=None, set_busy_handler=None):
         stt_cfg = self.config.get("stt", {})
-        provider = stt_cfg.get("provider", "faster_whisper")
+        provider = stt_cfg.get("provider", "speech_cpp")
         providers = stt_cfg.get("providers", {})
 
         # Filters setup
@@ -245,7 +190,7 @@ class ParceraComponentFactory:
 
     def build_tts(self):
         tts_cfg = self.config.get("tts", {})
-        provider = tts_cfg.get("provider", "voicevox")
+        provider = tts_cfg.get("provider", "speech_cpp")
         providers = tts_cfg.get("providers", {})
 
         # Common settings applied to compatible engines (Voicevox-based)

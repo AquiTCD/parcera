@@ -70,7 +70,7 @@ llm:
 # STT (Speech to Text) Settings
 # ==========================================
 stt:
-  provider: "moonshine" # Active Provider: "moonshine", "speech_cpp", "faster_whisper", "google", "azure"
+  provider: "speech_cpp" # Active Provider: "speech_cpp", "google", "azure"
   ignore_sentences: # Phrases to ignore (e.g., "うん", "はい"). Comma-separated in UI.
     - うん
     - はい
@@ -103,12 +103,6 @@ stt:
         - "--port"
         - "18081"
 
-    faster_whisper:
-      model: "longisland3/kotoba-whisper-v2.2-faster" # HuggingFace model path
-      device: "cpu"       # Computation device: "cuda" (NVIDIA GPU) or "cpu"
-      compute_type: "int8" # Quantization: "float16" (GPU only) or "int8" (CPU friendly/Local recommended)
-      whisper_vad_filter: false # Use Whisper's internal VAD. Recommended for long speech, but may skip short phrases.
-
     google:
       api_key: ""
       language: "ja-JP"
@@ -119,14 +113,9 @@ stt:
       language: "ja-JP"
 
   fallback:
-    provider: ""            # "" (disabled) | "moonshine" | "faster_whisper" | "google" | "azure"
+    provider: ""            # "" (disabled) | "google" | "azure"
     cooldown_seconds: 10800 # Seconds before retrying primary after fallback (default: 3h)
     providers:
-      faster_whisper:
-        model: "longisland3/kotoba-whisper-v2.2-faster"
-        device: "cpu"
-        compute_type: "int8"
-        whisper_vad_filter: false
       google:
         api_key: ""
         language: "ja-JP"
@@ -139,7 +128,7 @@ stt:
 # TTS (Text to Speech) Settings
 # ==========================================
 tts:
-  provider: "aivisspeech" # Active Provider: "voicevox", "aivisspeech", "google"
+  provider: "speech_cpp" # Active Provider: "speech_cpp", "voicevox", "aivisspeech", "google"
 
   # Common settings applied to compatible engines (Voicevox-based)
   settings:

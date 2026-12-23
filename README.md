@@ -11,9 +11,9 @@ macOS・Windows対応。
 
 ### 音声処理パイプライン
 
-- **STT（音声認識）**: Moonshine（デフォルト・ローカル）/ Faster-Whisper / Google Cloud / Azure
+- **STT（音声認識）**: speech.cpp（デフォルト・ローカル）/ Google Cloud / Azure
 - **LLM（応答生成）**: Google Gemini / OpenAI / ローカルLLM（macOS・MLX）
-- **TTS（音声合成）**: AivisSpeech（推奨）/ VOICEVOX / Google Cloud TTS
+- **TTS（音声合成）**: speech.cpp（デフォルト・ローカル）/ AivisSpeech / VOICEVOX / Google Cloud TTS
 
 ### アバター
 

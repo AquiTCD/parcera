@@ -46,7 +46,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   const [testEventError, setTestEventError] = useState<string | null>(null);
 
   const port = settings.app?.port || DEFAULT_PORT;
-  const ttsProvider = settings.tts?.provider || 'aivisspeech';
+  const ttsProvider = settings.tts?.provider || 'speech_cpp';
   const isSpeechCpp = ttsProvider === 'speech_cpp';
   const tw = settings.twitch || {};
   const twDefault = defaultSettings?.twitch || {};

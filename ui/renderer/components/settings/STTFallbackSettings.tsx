@@ -6,7 +6,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 
 interface STTFallbackSettingsProps {
   settings: ParceraSettings;
-  defaultSettings?: ParceraSettings;
   updateNested: (section: keyof ParceraSettings, key: string, value: unknown) => void;
 }
 
@@ -16,7 +15,6 @@ interface STTFallbackSettingsProps {
  */
 export const STTFallbackSettings: React.FC<STTFallbackSettingsProps> = ({
   settings,
-  defaultSettings,
   updateNested,
 }) => {
   const fallback: STTFallbackConfig = settings.stt?.fallback ?? {};
@@ -63,8 +61,6 @@ export const STTFallbackSettings: React.FC<STTFallbackSettingsProps> = ({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="__none__">使用しない（1stのみ）</SelectItem>
-            <SelectItem value="moonshine">Moonshine（超低遅延・高速 / ローカル）</SelectItem>
-            <SelectItem value="faster_whisper">Faster Whisper（ローカル）</SelectItem>
             <SelectItem value="google">Google Cloud STT</SelectItem>
             <SelectItem value="azure">Azure Speech to Text</SelectItem>
           </SelectContent>
@@ -87,46 +83,6 @@ export const STTFallbackSettings: React.FC<STTFallbackSettingsProps> = ({
               2ndへ切り替え後、この時間だけ1stをスキップし、経過後に1stへの復帰を再試行します。
             </p>
           </FieldRow>
-
-          {fbProvider === 'faster_whisper' && (
-            <>
-              <FieldRow label="モデル（HuggingFace形式）" restartRequired>
-                <Input
-                  value={providerCfg.model ?? ''}
-                  onChange={(e) => updateFallbackProviderField('model', e.target.value)}
-                  placeholder={defaultSettings?.stt?.providers?.faster_whisper?.model}
-                />
-              </FieldRow>
-              <div className="grid grid-cols-2 gap-4">
-                <FieldRow label="演算デバイス" restartRequired>
-                  <Select
-                    value={providerCfg.device ?? 'auto'}
-                    onValueChange={(v) => updateFallbackProviderField('device', v)}
-                  >
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="auto">Auto</SelectItem>
-                      <SelectItem value="cpu">CPU</SelectItem>
-                      <SelectItem value="cuda">CUDA (NVIDIA GPU)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FieldRow>
-                <FieldRow label="量子化" restartRequired>
-                  <Select
-                    value={providerCfg.compute_type ?? 'default'}
-                    onValueChange={(v) => updateFallbackProviderField('compute_type', v)}
-                  >
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="default">デフォルト</SelectItem>
-                      <SelectItem value="int8">int8（推奨 / 軽量）</SelectItem>
-                      <SelectItem value="float16">float16（高精度GPU用）</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FieldRow>
-              </div>
-            </>
-          )}
 
           {(fbProvider === 'google' || fbProvider === 'azure') && (
             <FieldRow label="APIキー">

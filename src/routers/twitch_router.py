@@ -168,7 +168,7 @@ def create_twitch_router(get_server):
     async def get_tts_status():
         server = get_server()
         coord = getattr(server, "playback_coordinator", None)
-        tts_provider = server.config.settings.get("tts", {}).get("provider", "aivisspeech")
+        tts_provider = server.config.settings.get("tts", {}).get("provider", "speech_cpp")
         twitch_client = getattr(server, "twitch_client", None)
         chat_connected = getattr(twitch_client, "is_chat_started", False) is True
         return {

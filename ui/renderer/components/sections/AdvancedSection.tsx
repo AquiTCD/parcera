@@ -9,7 +9,6 @@ import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { useLLMModels } from '../../hooks/useLLMModels';
-import { useOptionalPackageInstaller, OptionalPackageInstallerUI } from '../settings/controls/OptionalPackageInstaller';
 import { ModelDownloaderUI, useModelDownloader } from '../settings/controls/ModelDownloader';
 import { LocalLLMProfileManager } from '../settings/LocalLLMProfileManager';
 import { LLMFallbackSettings } from '../settings/LLMFallbackSettings';
@@ -23,14 +22,6 @@ const LOCAL_MODEL_PRESETS = [
   { label: 'Qwen3.5 4B (MLX) - 軽量', value: 'mlx-community/Qwen3.5-4B-MLX-4bit' },
 ] as const;
 
-const OPTIONAL_STT_PROVIDERS = ['moonshine', 'faster_whisper'] as const;
-type OptionalSTTProvider = typeof OPTIONAL_STT_PROVIDERS[number];
-
-const OPTIONAL_PACKAGE_META: Record<OptionalSTTProvider, { sizeMb: number; description: string }> = {
-  moonshine: { sizeMb: 120, description: 'Moonshine を使用するには追加ライブラリが必要です' },
-  faster_whisper: { sizeMb: 200, description: 'Faster Whisper を使用するには追加ライブラリが必要です' },
-};
-
 const LocalModelDownloader: React.FC<{ modelName: string; port: number }> = ({ modelName, port }) => {
   const downloader = useModelDownloader(modelName, port);
   return (
@@ -41,22 +32,6 @@ const LocalModelDownloader: React.FC<{ modelName: string; port: number }> = ({ m
       errorMsg={downloader.errorMsg}
       onDownload={downloader.handleDownload}
       notCachedDescription="ローカルでの推論にはモデルのダウンロードが必要です（約6GB）。安定したネット環境で実行してください。"
-    />
-  );
-};
-
-const OptionalPackageCheck: React.FC<{ provider: OptionalSTTProvider; port: number }> = ({ provider, port }) => {
-  const { status, progress, errorMsg, handleInstall } = useOptionalPackageInstaller(provider, port);
-  const { sizeMb, description } = OPTIONAL_PACKAGE_META[provider];
-  if (status === 'installed') return null;
-  return (
-    <OptionalPackageInstallerUI
-      status={status}
-      progress={progress}
-      errorMsg={errorMsg}
-      onInstall={handleInstall}
-      sizeMb={sizeMb}
-      description={description}
     />
   );
 };
@@ -99,8 +74,8 @@ export const AdvancedSection: React.FC<SectionProps> = ({
     retryModels();
   };
 
-  const currentSTTProvider = settings.stt?.provider || 'moonshine';
-  const currentTTSProvider = settings.tts?.provider || 'aivisspeech';
+  const currentSTTProvider = settings.stt?.provider || 'speech_cpp';
+  const currentTTSProvider = settings.tts?.provider || 'speech_cpp';
   const port = settings.app?.port || 8676;
   const frontendPort = settings.app?.frontend_port ?? (port + 1);
   const isWindows = api.platform === 'win32';
@@ -278,16 +253,14 @@ export const AdvancedSection: React.FC<SectionProps> = ({
 
             <FieldRow label="プロバイダー">
               <Select
-                value={settings.stt?.provider ?? 'moonshine'}
+                value={settings.stt?.provider ?? 'speech_cpp'}
                 onValueChange={(val) => updateNested('stt', 'provider', val)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="moonshine">Moonshine（超低遅延・高速 / オススメ）</SelectItem>
-                  <SelectItem value="speech_cpp">speech.cpp（Haas-ja v1.5・カスタム語彙対応）</SelectItem>
-                  <SelectItem value="faster_whisper">Faster Whisper（ローカル）</SelectItem>
+                  <SelectItem value="speech_cpp">speech.cpp（ローカル・Haas-ja v1.5・推奨）</SelectItem>
                   <SelectItem value="google">Google Cloud STT</SelectItem>
                   <SelectItem value="azure">Azure Speech to Text</SelectItem>
                 </SelectContent>
@@ -336,53 +309,6 @@ export const AdvancedSection: React.FC<SectionProps> = ({
               </>
             )}
 
-            {OPTIONAL_STT_PROVIDERS.includes(currentSTTProvider as OptionalSTTProvider) && (
-              <OptionalPackageCheck
-                provider={currentSTTProvider as OptionalSTTProvider}
-                port={port}
-              />
-            )}
-
-            {currentSTTProvider === 'faster_whisper' && (
-              <>
-                <FieldRow label="モデル（HuggingFace形式）" restartRequired>
-                  <Input
-                    value={settings.stt?.providers?.faster_whisper?.model ?? ''}
-                    onChange={(e) => updateProvider('stt', 'faster_whisper', 'model', e.target.value)}
-                    placeholder={defaultSettings?.stt?.providers?.faster_whisper?.model}
-                  />
-                </FieldRow>
-                <div className="grid grid-cols-2 gap-4">
-                  <FieldRow label="演算デバイス" restartRequired>
-                    <Select
-                      value={settings.stt?.providers?.faster_whisper?.device ?? 'auto'}
-                      onValueChange={(v) => updateProvider('stt', 'faster_whisper', 'device', v)}
-                    >
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="auto">Auto</SelectItem>
-                        <SelectItem value="cpu">CPU</SelectItem>
-                        <SelectItem value="cuda">CUDA (NVIDIA GPU)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </FieldRow>
-                  <FieldRow label="量子化" restartRequired>
-                    <Select
-                      value={settings.stt?.providers?.faster_whisper?.compute_type ?? 'default'}
-                      onValueChange={(v) => updateProvider('stt', 'faster_whisper', 'compute_type', v)}
-                    >
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="default">デフォルト</SelectItem>
-                        <SelectItem value="int8">int8（推奨 / 軽量）</SelectItem>
-                        <SelectItem value="float16">float16（高精度GPU用）</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </FieldRow>
-                </div>
-              </>
-            )}
-
             {(currentSTTProvider === 'google' || currentSTTProvider === 'azure') && (
               <FieldRow label="APIキー">
                 <PasswordField
@@ -394,7 +320,6 @@ export const AdvancedSection: React.FC<SectionProps> = ({
 
             <STTFallbackSettings
               settings={settings}
-              defaultSettings={defaultSettings}
               updateNested={updateNested}
             />
           </div>

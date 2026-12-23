@@ -177,7 +177,8 @@ describe('IntegrationSection', () => {
 
   describe('コメント読み上げ', () => {
     it('shows speech.cpp requirement notice when provider is not speech_cpp', () => {
-      render(<IntegrationSection {...mockProps} />);
+      const settings = { ...mockProps.settings, tts: { provider: 'aivisspeech' } };
+      render(<IntegrationSection {...mockProps} settings={settings} />);
       expect(screen.getByText(/コメント読み上げは TTS エンジンに/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'テスト読み上げ' })).toBeDisabled();
     });

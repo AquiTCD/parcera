@@ -37,7 +37,6 @@ from routers.speech_router import create_speech_router
 from routers.twitch_router import create_twitch_router
 from routers.model_router import create_model_router
 from routers.training_router import create_training_router
-from routers.optional_packages_router import create_optional_packages_router
 from services.twitch_service import TwitchService
 from services.twitch_tts_service import TwitchTTSService
 from core.ws_sender import WsSender
@@ -157,8 +156,8 @@ class ParceraServer(ParceraAvatarBase):
         self.training_service = TrainingService(self.config, teacher_llm=TeacherLLM(self))
 
         # Track current providers for hot-swapping
-        self.current_stt_provider = self.config.get("stt", {}).get("provider", "faster_whisper")
-        self.current_tts_provider = self.config.get("tts", {}).get("provider", "aivisspeech")
+        self.current_stt_provider = self.config.get("stt", {}).get("provider", "speech_cpp")
+        self.current_tts_provider = self.config.get("tts", {}).get("provider", "speech_cpp")
         self.current_llm_provider = self.config.get("llm", {}).get("provider", "gemini")
         self.current_llm_hash = json.dumps(self.config.get("llm", {}), sort_keys=True)
 
@@ -224,7 +223,7 @@ class ParceraServer(ParceraAvatarBase):
         # Refresh config to pick up any changes
         self.config.refresh()
         self.stt = self.factory.build_stt(is_busy_handler=self._is_ai_busy_check)
-        self.current_stt_provider = self.config.get("stt", {}).get("provider", "moonshine")
+        self.current_stt_provider = self.config.get("stt", {}).get("provider", "speech_cpp")
         self._sync_to_server()
         if old_wrapped is not None and hasattr(old_wrapped, "close"):
             try:
@@ -362,9 +361,6 @@ class ParceraServer(ParceraAvatarBase):
 load_dotenv()
 load_dotenv(".env.config_path", override=True)
 
-from core.optional_packages import patch_sys_path
-patch_sys_path()  # Prepend optional-package dirs to sys.path before components are built
-
 parcera_server = ParceraServer()
 
 
@@ -444,7 +440,7 @@ async def start_tts_engine(server: ParceraServer) -> None:
     if server.tts_engine_manager:
         return  # a settings change got there first
     tts_cfg = server.config.settings.get("tts", {})
-    provider = tts_cfg.get("provider", "aivisspeech")
+    provider = tts_cfg.get("provider", "speech_cpp")
     provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
 
     if provider == "speech_cpp":
@@ -466,7 +462,7 @@ async def start_stt_engine(server: ParceraServer) -> None:
     if server.stt_engine_manager:
         return  # a settings change got there first
     stt_cfg = server.config.settings.get("stt", {})
-    provider = stt_cfg.get("provider", "moonshine")
+    provider = stt_cfg.get("provider", "speech_cpp")
     provider_cfg = stt_cfg.get("providers", {}).get(provider, {})
     if provider != "speech_cpp":
         return
@@ -611,7 +607,7 @@ async def health_check():
     try:
         settings = parcera_server.config.settings
         tts_cfg = settings.get("tts", {})
-        provider = tts_cfg.get("provider", "aivisspeech")
+        provider = tts_cfg.get("provider", "speech_cpp")
         provider_cfg = tts_cfg.get("providers", {}).get(provider, {})
         default_url = "http://127.0.0.1:18080" if provider == "speech_cpp" else "http://127.0.0.1:10101"
         api_url = provider_cfg.get("api_url", default_url).rstrip("/")
@@ -635,7 +631,6 @@ app.include_router(create_speech_router(_get_server))
 app.include_router(create_twitch_router(_get_server))
 app.include_router(create_model_router(_get_server))
 app.include_router(create_training_router(_get_server))
-app.include_router(create_optional_packages_router())
 app.include_router(parcera_server.aiavatar_server.get_websocket_router())
 
 

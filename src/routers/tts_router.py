@@ -265,7 +265,7 @@ def create_tts_router(get_server):
         server = get_server()
         settings = server.config.settings
         tts_root = settings.get("tts", {})
-        provider = tts_root.get("provider", "aivisspeech")
+        provider = tts_root.get("provider", "speech_cpp")
         provider_cfg = tts_root.get("providers", {}).get(provider, {})
 
         try:

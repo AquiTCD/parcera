@@ -40,6 +40,21 @@ def deep_merge(base: dict, update: dict) -> dict:
     return result
 
 
+_REMOVED_STT_PROVIDERS = ("moonshine", "faster_whisper")
+
+
+def _replace_removed_providers(settings: dict) -> None:
+    """Read settings that name a removed recognizer, without rewriting the file."""
+    stt = settings.get("stt")
+    if not isinstance(stt, dict):
+        return
+    if stt.get("provider") in _REMOVED_STT_PROVIDERS:
+        stt["provider"] = "speech_cpp"
+    fallback = stt.get("fallback")
+    if isinstance(fallback, dict) and fallback.get("provider") in _REMOVED_STT_PROVIDERS:
+        stt["fallback"] = {**fallback, "provider": ""}
+
+
 def _fill_placeholders(text: str, params: dict) -> str:
     """Replace ${key} patterns in text with values from params."""
     if not text:
@@ -157,6 +172,7 @@ class ParceraConfig:
                 self.last_mtime = current_mtime
 
         merged_settings = deep_merge(base_settings, user_settings)
+        _replace_removed_providers(merged_settings)
         try:
             # Validate and apply defaults via Pydantic
             self.data = ParceraSettings.model_validate(merged_settings)

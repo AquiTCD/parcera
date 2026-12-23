@@ -63,13 +63,6 @@ class STTDictionary(BaseModel):
     model_config = ConfigDict(extra="allow")
     specific_keywords: List[str] = Field(default_factory=list)
 
-class FasterWhisperConfig(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    model: str = Field(default="longisland3/kotoba-whisper-v2.2-faster")
-    device: str = Field(default="cpu")
-    compute_type: str = Field(default="int8")
-    whisper_vad_filter: bool = Field(default=False)
-
 class GoogleSTTConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
     api_key: str = Field(default="")
@@ -107,7 +100,6 @@ class SpeechCppSTTConfig(BaseModel):
 
 class STTProviders(BaseModel):
     model_config = ConfigDict(extra="allow")
-    faster_whisper: FasterWhisperConfig = Field(default_factory=FasterWhisperConfig)
     speech_cpp: SpeechCppSTTConfig = Field(default_factory=SpeechCppSTTConfig)
     google: GoogleSTTConfig = Field(default_factory=GoogleSTTConfig)
     azure: AzureSTTConfig = Field(default_factory=AzureSTTConfig)
@@ -120,7 +112,7 @@ class STTFallbackSettings(BaseModel):
 
 class STTSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
-    provider: str = Field(default="moonshine")
+    provider: str = Field(default="speech_cpp")
     ignore_sentences: List[str] = Field(default_factory=list)
     dictionary: STTDictionary = Field(default_factory=STTDictionary)
     providers: STTProviders = Field(default_factory=STTProviders)
@@ -195,7 +187,7 @@ class TTSProviders(BaseModel):
 
 class TTSSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
-    provider: str = Field(default="aivisspeech")
+    provider: str = Field(default="speech_cpp")
     settings: TTSGlobalSettings = Field(default_factory=TTSGlobalSettings)
     providers: TTSProviders = Field(default_factory=TTSProviders)
 

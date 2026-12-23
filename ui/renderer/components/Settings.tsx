@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { listen } from '@tauri-apps/api/event';
 import type { ParceraSettings } from '../../shared/types';
 import { useSettingsState } from '../lib/hooks/useSettingsState';
+import { replaceRemovedProviders } from '../lib/legacyProviders';
 import { SidebarLayout } from './layout/SidebarLayout';
 import { SidebarNav, type NavItem } from './layout/SidebarNav';
 import { CharacterSection } from './sections/CharacterSection';
@@ -41,7 +42,7 @@ export const Settings: React.FC = () => {
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    api.getSettings().then(setSettings);
+    api.getSettings().then((s) => setSettings(replaceRemovedProviders(s)));
     api.getDefaultSettings().then(setDefaultSettings);
   }, [setSettings]);
 

@@ -24,7 +24,7 @@ export const CharacterSection: React.FC<SectionProps> = ({
   setStatus,
   handleSelectDir,
 }) => {
-  const currentTTSProvider = settings.tts?.provider || 'aivisspeech';
+  const currentTTSProvider = settings.tts?.provider || 'speech_cpp';
   const ttsSettingsUrl =
     settings.tts?.providers?.[currentTTSProvider as 'aivisspeech' | 'voicevox']?.api_url;
   const defaultUrl =
@@ -255,15 +255,15 @@ export const CharacterSection: React.FC<SectionProps> = ({
         <CardContent className="space-y-4">
           <FieldRow label="TTSプロバイダー" restartRequired>
             <Select
-              value={settings.tts?.provider || 'aivisspeech'}
+              value={settings.tts?.provider || 'speech_cpp'}
               onValueChange={(val) => updateNested('tts', 'provider', val)}
             >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="aivisspeech">AivisSpeech（ローカル推奨）</SelectItem>
-                <SelectItem value="speech_cpp">speech.cpp（Irodori-TTS v5 PDD4・高速）</SelectItem>
+                <SelectItem value="speech_cpp">speech.cpp（ローカル・Irodori-TTS v5 PDD4・推奨）</SelectItem>
+                <SelectItem value="aivisspeech">AivisSpeech（ローカル）</SelectItem>
                 <SelectItem value="voicevox">VOICEVOX（ローカル）</SelectItem>
                 <SelectItem value="google">Google Cloud TTS</SelectItem>
               </SelectContent>

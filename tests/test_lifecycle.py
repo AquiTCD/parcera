@@ -144,19 +144,11 @@ async def test_startup_does_not_replace_an_engine_started_meanwhile(server, kind
     build.assert_not_called()
 
 
-@pytest.mark.parametrize("recognizer_name", ["local", "speech_cpp"])
-async def test_recognizers_do_not_log_the_transcript(caplog, recognizer_name):
-    from core.stt import LocalSpeechRecognizer, SpeechCppRecognizer
+async def test_recognizers_do_not_log_the_transcript(caplog):
+    from core.stt import SpeechCppRecognizer
 
-    class Fake(LocalSpeechRecognizer):
-        def _do_transcribe(self, audio_float32):
-            return "secretwords"
-
-    if recognizer_name == "local":
-        recognizer = Fake()
-    else:
-        recognizer = SpeechCppRecognizer()
-        recognizer.transcribe = AsyncMock(return_value="secretwords")
+    recognizer = SpeechCppRecognizer()
+    recognizer.transcribe = AsyncMock(return_value="secretwords")
 
     with caplog.at_level("DEBUG"):
         result = await recognizer.recognize("s", b"\x00\x00" * 160)

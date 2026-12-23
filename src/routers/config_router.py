@@ -224,7 +224,7 @@ def create_config_router(get_server):
             stt_cfg = server.config.get("stt", {})
             new_stt_provider = stt_cfg.get("provider")
             tts_cfg = server.config.get("tts", {})
-            new_tts_provider = tts_cfg.get("provider", "aivisspeech")
+            new_tts_provider = tts_cfg.get("provider", "speech_cpp")
             llm_cfg = server.config.get("llm", {})
             new_llm_provider = llm_cfg.get("provider", "gemini")
 
