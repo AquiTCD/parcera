@@ -40,6 +40,7 @@ export const obsApi: ParceraAPI = {
     // Default settings are not available in OBS mode; return empty object.
     return {};
   },
+  restartApp: async () => {},
   saveSettings: noopPromise({ success: false, error: 'OBS mode: read-only' } as OpResult),
   updateSetting: noopPromise({ success: false, error: 'OBS mode: read-only' } as OpResult),
   reloadSettings: async (): Promise<ParceraSettings> => obsApi.getSettings(),

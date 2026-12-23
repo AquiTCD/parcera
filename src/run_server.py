@@ -23,6 +23,7 @@ from aiavatar.sts.models import STSRequest
 from aiavatar.sts.session_state_manager import SQLiteSessionStateManager
 from aiavatar.sts.performance_recorder.sqlite import SQLitePerformanceRecorder
 from core.avatar import ParceraAvatarBase
+from core.engine_switch import note_saved_engine
 from core.engine import (
     TTSEngineManager,
     build_stt_engine_manager,
@@ -118,6 +119,10 @@ class ParceraServer(ParceraAvatarBase):
         self.mic_analyzer: Optional[MicAnalyzer] = None
         self.engine_errors: dict[str, str] = {}
         self.mic_turn_deadline = 0.0
+        self.reload_generation = 0  # only the newest settings save is applied
+        self.pending_engines: set = set()  # started by a switch and not yet stopped
+        self.applied_engines: dict = {}    # saved engine settings last acted on, per role
+        self.failed_engines: dict = {}     # (those settings, why) when acting on them failed
         # Held while starting, stopping or replacing an engine.
         self.engine_lock = asyncio.Lock()
 
@@ -311,7 +316,9 @@ class ParceraServer(ParceraAvatarBase):
         self.aiavatar_server.stt = self.stt
         self.aiavatar_server.tts = self.tts
         self.aiavatar_server.vad = self.vad
+        # The pipeline holds its own references; replies come from these.
         if hasattr(self.aiavatar_server, "sts") and self.aiavatar_server.sts is not None:
+            self.aiavatar_server.sts.llm = self.llm
             self.aiavatar_server.sts.tts = self.tts
 
     def apply_runtime_config(self):
@@ -426,13 +433,19 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
 
             # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
             chunks = []
-            async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
-                async for r in server.aiavatar_server.sts.invoke(
-                    STSRequest(text=text, session_id=session_id)
-                ):
-                    chunks.append(r)
-                    if r.audio_data:
-                        coord.add_audio_duration(ticket, r.audio_data)
+            try:
+                async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
+                    async for r in server.aiavatar_server.sts.invoke(
+                        STSRequest(text=text, session_id=session_id)
+                    ):
+                        chunks.append(r)
+                        if r.audio_data:
+                            coord.add_audio_duration(ticket, r.audio_data)
+            except TimeoutError:
+                await server._broadcast_json(
+                    {"type": "error", "session_id": session_id, "utterance_id": utterance_id}
+                )
+                raise
 
             if not await coord.wait_turn(ticket):
                 return
@@ -484,6 +497,7 @@ async def start_tts_engine(server: ParceraServer) -> None:
             )
             return
     manager = build_tts_engine_manager(provider, provider_cfg)
+    note_saved_engine(server, "tts")
     if manager is not None:
         server.tts_engine_manager = manager
         await manager.start()
@@ -508,6 +522,7 @@ async def start_stt_engine(server: ParceraServer) -> None:
         )
         return
     manager = build_stt_engine_manager(provider, provider_cfg)
+    note_saved_engine(server, "stt")
     if manager is not None:
         server.stt_engine_manager = manager
         await manager.start()
@@ -573,6 +588,12 @@ async def startup_step(name: str):
     logger.info(f"Startup: {name} done in {time.monotonic() - started:.2f}s")
 
 
+async def stop_engines(server: ParceraServer) -> None:
+    managers = set(server.pending_engines)
+    managers.update(m for m in (server.tts_engine_manager, server.stt_engine_manager) if m)
+    await asyncio.gather(*(m.stop() for m in managers), return_exceptions=True)
+
+
 async def stop_runtime(server: ParceraServer, startup: asyncio.Task) -> None:
     startup.cancel()
     await asyncio.gather(startup, return_exceptions=True)
@@ -584,8 +605,7 @@ async def stop_runtime(server: ParceraServer, startup: asyncio.Task) -> None:
             task.cancel()
 
     # Engines first: the app may force-kill us if a later step hangs.
-    managers = [m for m in (server.tts_engine_manager, server.stt_engine_manager) if m]
-    await asyncio.gather(*(m.stop() for m in managers), return_exceptions=True)
+    await stop_engines(server)
 
     await server.twitch_tts_service.close()
     server.twitch_service._stop_stream_poller()

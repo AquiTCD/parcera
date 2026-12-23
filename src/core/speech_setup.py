@@ -19,7 +19,11 @@ def with_engine_state(status: Dict[str, Any], server: Any, installing: bool) -> 
         item["stopped"] = (
             item["installed"]
             and not starting
-            and (manager is None or item["role"] in server.engine_errors)
+            and (
+                manager is None
+                or item["role"] in server.engine_errors
+                or getattr(server, f"current_{item['role']}_provider") != "speech_cpp"
+            )
         )
     return {**status, "installing": installing, "starting": starting}
 

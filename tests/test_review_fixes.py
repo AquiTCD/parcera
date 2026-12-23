@@ -121,6 +121,33 @@ async def test_a_stalled_llm_does_not_keep_the_mic_closed(monkeypatch):
 
     assert run_server.mic_is_blocked(server) is False
     assert server.playback_coordinator.queue_size == 0
+    # The UI was told "thinking"; without an end it ignores the turns that follow.
+    thinking, end = [c.args[0] for c in server._broadcast_json.await_args_list]
+    assert (end["type"], end["utterance_id"]) == ("error", thinking["utterance_id"])
+
+
+@pytest.mark.asyncio
+async def test_a_stalled_twitch_reply_also_tells_the_ui_it_ended(monkeypatch):
+    import asyncio
+
+    from services import twitch_service
+
+    monkeypatch.setattr(twitch_service, "AI_TURN_TIMEOUT_SEC", 0.05)
+    server = MagicMock()
+    server.playback_coordinator = PlaybackCoordinator()
+    bridge = AsyncMock()
+    server.aiavatar_server.websockets.get.return_value = bridge
+
+    async def never_replies(request):
+        await asyncio.Event().wait()
+        yield
+
+    server.aiavatar_server.sts.invoke = never_replies
+    service = twitch_service.TwitchService(server)
+    await asyncio.wait_for(service._invoke_response("viewer", "hello"), 5)
+
+    thinking, end = [c.args[0] for c in bridge.send_json.await_args_list]
+    assert (end["type"], end["utterance_id"]) == ("error", thinking["utterance_id"])
 
 
 def test_each_utterance_dropped_while_closed_is_logged(caplog):

@@ -45,7 +45,19 @@ def engine_server(tts_manager=None, stt_manager=None, errors=None, busy=False):
     server.stt_engine_manager = stt_manager
     server.engine_errors = errors or {}
     server.engine_lock.locked.return_value = busy
+    server.current_tts_provider = server.current_stt_provider = "speech_cpp"
     return server
+
+
+def test_an_engine_of_the_previous_provider_does_not_count():
+    """A switch that failed for want of files leaves the old engine running."""
+    from core.speech_setup import with_engine_state
+
+    server = engine_server(tts_manager=object(), stt_manager=object())
+    server.current_tts_provider = "aivisspeech"
+    base = {"items": [{"role": "tts", "model": "m", "installed": True}]}
+
+    assert with_engine_state(base, server, installing=False)["items"][0]["stopped"]
 
 
 @pytest.mark.parametrize(

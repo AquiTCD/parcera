@@ -41,6 +41,9 @@ def test_reload_config_endpoint(client):
     parcera_server.current_llm_hash = _json.dumps({}, sort_keys=True)
     parcera_server.apply_runtime_config = MagicMock()
     parcera_server._sync_to_server = MagicMock()
+    parcera_server.reload_stt = MagicMock()
+    parcera_server.factory = MagicMock()
+    parcera_server.tts = None
 
     new_settings = {
         "stt": {"provider": "faster_whisper"},
@@ -58,35 +61,10 @@ def test_reload_config_endpoint(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert data["restart_required"] == False
-
     # Verify internal calls
-    # reload_stt() calls refresh() again without args, so the request payload is not the last call.
     parcera_server.config.refresh.assert_any_call(new_settings)
     parcera_server.apply_runtime_config.assert_called()
     parcera_server._sync_to_server.assert_called()
-
-def test_reload_config_restart_required(client):
-    parcera_server.config = MagicMock()
-    parcera_server.current_stt_provider = "faster_whisper"
-    parcera_server.current_tts_provider = "aivisspeech"
-    parcera_server.current_llm_provider = "gemini"
-
-    # Change provider to trigger restart_required
-    new_settings = {
-        "stt": {"provider": "openai"},
-        "tts": {"provider": "voicevox"}
-    }
-
-    def mock_get(key, default=None):
-        return new_settings.get(key, default)
-    parcera_server.config.get.side_effect = mock_get
-
-    response = client.post("/config/reload", json=new_settings)
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["restart_required"] == True
 
 def test_merge_request_threshold_constructor_default_matches_yaml():
     """Regression: hardcoded fallback in ParceraServer.__init__ must equal the YAML default."""

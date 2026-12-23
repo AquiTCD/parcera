@@ -16,6 +16,7 @@ export const api: ParceraAPI = {
   // Settings
   getSettings: () => invoke<ParceraSettings>('get_settings'),
   getDefaultSettings: () => invoke<ParceraSettings>('get_default_settings'),
+  restartApp: () => invoke<void>('restart_app'),
   saveSettings: (settings) => invoke<OpResult>('save_settings', { settings }),
   updateSetting: (key, value) => invoke<OpResult>('update_setting', { key, value }),
   reloadSettings: () => invoke<ParceraSettings>('reload_settings'),

@@ -7,6 +7,7 @@ from aiavatar.sts.stt.google import GoogleSpeechRecognizer
 from aiavatar.sts.stt.azure import AzureSpeechRecognizer
 from aiavatar.sts.tts.google import GoogleSpeechSynthesizer # Fixed import
 from core.config import ParceraConfig
+from core.engine import DEFAULT_TTS_URLS
 from core.platform_utils import IS_WINDOWS
 from core.tts import FineTunedVoicevoxTTS, OpenAICompatibleTTS
 from core.gemini import FixedGeminiService
@@ -206,7 +207,7 @@ class ParceraComponentFactory:
 
         if provider in ["voicevox", "aivisspeech"]:
             vv_cfg = providers.get(provider, {})
-            base_url = vv_cfg.get("api_url", "http://127.0.0.1:50021")
+            base_url = vv_cfg.get("api_url", DEFAULT_TTS_URLS[provider])
             speaker_id = int(vv_cfg.get("speaker_id") or vv_cfg.get("style_id") or 3)
 
             return FineTunedVoicevoxTTS(

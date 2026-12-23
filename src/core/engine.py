@@ -43,6 +43,15 @@ async def _drain(stream, tail: deque) -> None:
             return
 
 
+# Where each local TTS listens unless `api_url` says otherwise; the client and
+# the engine manager have to agree.
+DEFAULT_TTS_URLS = {
+    "speech_cpp": "http://127.0.0.1:18080",
+    "voicevox": "http://127.0.0.1:50021",
+    "aivisspeech": "http://127.0.0.1:10101",
+}
+
+
 def resolve_engine_path(engine_path):
     """Expand a leading '~' so paths typed in Settings behave like shell paths."""
     return os.path.expanduser(engine_path) if engine_path else engine_path
@@ -59,8 +68,7 @@ def build_tts_engine_manager(provider: str, provider_cfg: dict) -> Optional["TTS
     engine_path = resolve_engine_path(provider_cfg.get("engine_path"))
     if not engine_path:
         return None
-    default_url = "http://127.0.0.1:18080" if provider == "speech_cpp" else "http://127.0.0.1:10101"
-    api_url = provider_cfg.get("api_url", default_url)
+    api_url = provider_cfg.get("api_url", DEFAULT_TTS_URLS.get(provider, DEFAULT_TTS_URLS["aivisspeech"]))
     health_path = get_tts_health_path(provider, provider_cfg)
     raw_args = provider_cfg.get("args")
     args = [str(a) for a in raw_args] if isinstance(raw_args, list) else None

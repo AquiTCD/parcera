@@ -253,7 +253,7 @@ export const CharacterSection: React.FC<SectionProps> = ({
           <CardTitle>声</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <FieldRow label="TTSプロバイダー" restartRequired>
+          <FieldRow label="TTSプロバイダー">
             <Select
               value={settings.tts?.provider || 'speech_cpp'}
               onValueChange={(val) => updateNested('tts', 'provider', val)}

@@ -51,7 +51,7 @@ export const STTFallbackSettings: React.FC<STTFallbackSettingsProps> = ({
         </p>
       </div>
 
-      <FieldRow label="フォールバック先プロバイダー" restartRequired>
+      <FieldRow label="フォールバック先プロバイダー">
         <Select
           value={fbProvider || '__none__'}
           onValueChange={(val) => updateFallbackField({ provider: val === '__none__' ? '' : val })}

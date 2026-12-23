@@ -135,6 +135,12 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               onChange={(e) => updateNested('app', 'port', Number(e.target.value))}
             />
           </FieldRow>
+          <div className="flex items-center justify-end gap-3 text-xs text-muted-foreground">
+            <span>ポート番号は、保存してからアプリを再起動すると反映されます。</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void api.restartApp()}>
+              アプリを再起動
+            </Button>
+          </div>
 
           <FieldRow label="内部音声サンプリングレート (Hz)">
             <Select

@@ -48,7 +48,7 @@ pub async fn save_settings(
     let app_clone = app_handle.clone();
     let token_store = state.twitch_tokens.clone();
     tauri::async_runtime::spawn(async move {
-        let restart_required = notify_python_reload(port, &settings_clone).await;
+        let reload_error = notify_python_reload(port, &settings_clone).await;
         if settings_clone["twitch"]["enabled"].as_bool() == Some(true) {
             if let Some(tokens) = token_store.load() {
                 if !is_python_twitch_initialized(port).await {
@@ -57,7 +57,8 @@ pub async fn save_settings(
                 }
             }
         }
-        let _ = app_clone.emit("python-reload-done", restart_required);
+        // Empty when everything was applied (or a newer save took over).
+        let _ = app_clone.emit("python-reload-done", reload_error);
     });
 
     Ok(OpResult::ok())
@@ -139,26 +140,52 @@ fn setup_needed(body: &Value) -> Option<bool> {
     body.get("needed").and_then(Value::as_bool)
 }
 
-async fn notify_python_reload(port: u16, settings: &Value) -> bool {
+/// Asks the server to apply saved settings and returns what it could not apply.
+async fn notify_python_reload(port: u16, settings: &Value) -> String {
     let url = python_url(port, "/config/reload");
+    // Starting a new engine can take minutes. Callers run this in the background.
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(600))
         .build()
         .unwrap_or_default();
     if let Ok(resp) = client.post(&url).json(settings).send().await {
         if let Ok(body) = resp.json::<Value>().await {
-            return body
-                .get("restart_required")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            return reload_error(&body);
         }
     }
-    false
+    // The server is not up yet; it reads the saved file when it starts.
+    String::new()
+}
+
+fn reload_error(body: &Value) -> String {
+    if body.get("status").and_then(Value::as_str) != Some("error") {
+        return String::new();
+    }
+    body.get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown error")
+        .to_string()
+}
+
+#[tauri::command]
+pub fn restart_app(app_handle: tauri::AppHandle) {
+    app_handle.request_restart();
 }
 
 #[cfg(test)]
 mod tests {
     use crate::settings_store::parse_default_yaml;
+
+    #[test]
+    fn only_a_failed_reload_reports_a_message() {
+        use super::reload_error;
+        assert_eq!(reload_error(&serde_json::json!({"status": "ok"})), "");
+        assert_eq!(reload_error(&serde_json::json!({"status": "superseded"})), "");
+        assert_eq!(
+            reload_error(&serde_json::json!({"status": "error", "message": "TTS: busy"})),
+            "TTS: busy"
+        );
+    }
 
     #[test]
     fn the_settings_window_opens_only_when_setup_is_needed() {

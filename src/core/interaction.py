@@ -61,7 +61,9 @@ class InteractionController:
         dynamic_threshold = max(0.5, min(1.5, 0.5 + (weight * 0.05)))
 
         if hasattr(self.avatar, "aiavatar_server"):
-            self.avatar.aiavatar_server.merge_request_threshold = dynamic_threshold
+            sts = getattr(self.avatar.aiavatar_server, "sts", None)
+            if sts is not None:
+                sts.merge_request_threshold = dynamic_threshold
 
             # Send 'thinking' signal to WebSocket clients
             if send_thinking and session_id in self.avatar.aiavatar_server.websockets:

@@ -3,15 +3,12 @@ Parcera: Configuration API Router
 
 Handles /config/reload endpoint for hot-reloading settings.
 """
-import asyncio
-import json
 import logging
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from core.engine import build_stt_engine_manager
-from core.speech_runtime import DEFAULT_STT_MODEL, get_speech_status
+from core.engine_switch import apply_latest
 from core.twitch_overlay_config import event_settings, validate_asset
 
 logger = logging.getLogger(__name__)
@@ -56,32 +53,6 @@ def _find_bundled_assets(avatar_type: str) -> Path | None:
         if p.is_dir():
             return p
     return None
-
-
-async def _switch_stt_engine(server, stt_cfg: dict, new_provider: str) -> None:
-    """Stop the current STT server and start the one the new provider needs."""
-    old_stt_mgr = getattr(server, "stt_engine_manager", None)
-    if new_provider == "speech_cpp":
-        stt_provider_cfg = stt_cfg.get("providers", {}).get("speech_cpp", {})
-        stt_model_spec = stt_provider_cfg.get("model_spec") or DEFAULT_STT_MODEL
-        stt_status = await asyncio.to_thread(get_speech_status, stt_provider_cfg, [stt_model_spec])
-        if stt_status["ready"]:
-            if old_stt_mgr is not None:
-                await old_stt_mgr.stop()
-            new_mgr = build_stt_engine_manager("speech_cpp", stt_provider_cfg)
-            if new_mgr is not None:
-                server.stt_engine_manager = new_mgr
-                await new_mgr.start()
-        else:
-            logger.warning(
-                f"speech.cpp STT model '{stt_model_spec}' is not installed yet; skipping auto-start."
-            )
-            if old_stt_mgr is not None:
-                await old_stt_mgr.stop()
-                server.stt_engine_manager = None
-    elif old_stt_mgr is not None:
-        await old_stt_mgr.stop()
-        server.stt_engine_manager = None
 
 
 def create_config_router(get_server):
@@ -220,52 +191,15 @@ def create_config_router(get_server):
             server.apply_runtime_config()
             server.twitch_overlay_service.apply_settings()
 
-            # 2. Check for Providers Change
-            stt_cfg = server.config.get("stt", {})
-            new_stt_provider = stt_cfg.get("provider")
-            tts_cfg = server.config.get("tts", {})
-            new_tts_provider = tts_cfg.get("provider", "speech_cpp")
-            llm_cfg = server.config.get("llm", {})
-            new_llm_provider = llm_cfg.get("provider", "gemini")
+            # 2. Providers: waits for any engine operation already running
+            errors = await apply_latest(server)
+            if errors is None:
+                return {"status": "superseded"}
 
-            stt_changed = new_stt_provider != server.current_stt_provider
-            tts_changed = new_tts_provider != server.current_tts_provider
-            # Detect any LLM config change (provider, model, temperature, api_key, …)
-            llm_changed = json.dumps(llm_cfg, sort_keys=True) != server.current_llm_hash
-
-            if llm_changed and not tts_changed:
-                await server.reload_llm()
-
-            if stt_changed:
-                async with server.engine_lock:
-                    await _switch_stt_engine(server, stt_cfg, new_stt_provider)
-                server.reload_stt()
-
-            restart_required = tts_changed
-
-            if restart_required:
-                logger.warning(
-                    f"Provider change detected (STT: {stt_changed}, TTS: {tts_changed}, LLM: {llm_changed}). "
-                    "Server restart is recommended for core engine changes."
-                )
-            else:
-                # Pick up minor config changes (e.g. speaker_id, style, voice_caption, codec_decoder) for the ACTIVE provider
-                old_tts = getattr(server, "tts", None)
-                server.tts = server.factory.build_tts()
-                server._sync_to_server()
-                if old_tts is not None and hasattr(old_tts, "close"):
-                    try:
-                        await old_tts.close()
-                    except Exception as close_err:
-                        logger.warning(f"Failed to close previous TTS client: {close_err}")
-                if not stt_changed:
-                    # Also reload STT so keywords / transcript_mode / api_url edits take effect without restart.
-                    server.reload_stt()
-
-            logger.info(f"Config sync completed (Restart Required: {restart_required})")
+            logger.info("Config sync completed" + (f" with errors: {errors}" if errors else ""))
             return {
-                "status": "ok",
-                "restart_required": restart_required,
+                "status": "error" if errors else "ok",
+                "message": " / ".join(f"{role.upper()}: {msg}" for role, msg in errors.items()),
                 "stt_active": server.current_stt_provider,
                 "tts_active": server.current_tts_provider,
                 "llm_active": server.current_llm_provider,

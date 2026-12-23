@@ -20,6 +20,7 @@ class SpeechStartRequest(BaseModel):
     args: Optional[List[str]] = None
 
 from core.engine import build_stt_engine_manager, build_tts_engine_manager
+from core.engine_switch import note_saved_engine, switch_stt, switch_tts
 from core.speech_setup import speech_setup_status, with_engine_state
 from core.speech_runtime import (
     DEFAULT_SPEECH_CPP_VERSION,
@@ -48,6 +49,14 @@ def _resolve_paths(provider_cfg: dict) -> tuple[Path, Path]:
     bin_path = Path(os.path.expanduser(bin_raw)) if bin_raw else default_speech_binary_path()
     model_dir = Path(os.path.expanduser(model_raw)) if model_raw else default_speech_models_dir()
     return bin_path, model_dir
+
+
+async def _switch(switch, server, role: str, provider_cfg: dict) -> None:
+    try:
+        await switch(server, provider_cfg)
+    except Exception as e:
+        server.engine_errors[role] = str(e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 def create_speech_router(get_server):
@@ -163,8 +172,12 @@ def create_speech_router(get_server):
                 raise HTTPException(status_code=400, detail="speech.cpp binary or model is not installed.")
             if tts_cfg.get("provider") != "speech_cpp":
                 return {"started": False, "reason": "speech_cpp is not the active TTS provider"}
+            if server.current_tts_provider != "speech_cpp":
+                await _switch(switch_tts, server, "tts", provider_cfg)
+                return {"started": True}
             if server.tts_engine_manager:
                 await server.tts_engine_manager.stop()
+            note_saved_engine(server, "tts")
             manager = build_tts_engine_manager("speech_cpp", provider_cfg)
             if manager is None:
                 raise HTTPException(status_code=400, detail="Failed to build TTSEngineManager for speech_cpp.")
@@ -196,8 +209,12 @@ def create_speech_router(get_server):
             raise HTTPException(status_code=400, detail=f"speech.cpp binary or STT model '{model_spec}' is not installed.")
         if stt_cfg.get("provider") != "speech_cpp":
             return {"started": False, "reason": "speech_cpp is not the active STT provider"}
+        if server.current_stt_provider != "speech_cpp":
+            await _switch(switch_stt, server, "stt", provider_cfg)
+            return {"started": True}
         if getattr(server, "stt_engine_manager", None):
             await server.stt_engine_manager.stop()
+        note_saved_engine(server, "stt")
         manager = build_stt_engine_manager("speech_cpp", provider_cfg)
         if manager is None:
             raise HTTPException(status_code=400, detail="Failed to build STT engine manager for speech_cpp.")
@@ -244,6 +261,10 @@ def create_speech_router(get_server):
 
     @router.delete("/binary")
     async def speech_delete_binary():
+        async with get_server().engine_lock:
+            return await _delete_binary()
+
+    async def _delete_binary():
         server = get_server()
         provider_cfg = server.config.settings.get("tts", {}).get("providers", {}).get("speech_cpp", {})
         bin_path, _ = _resolve_paths(provider_cfg)

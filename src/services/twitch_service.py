@@ -189,11 +189,16 @@ class TwitchService:
 
                 chunks_to_send = []
                 if use_coord and ticket is not None:
-                    async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
-                        async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
-                            chunks_to_send.append(r)
-                            if r.audio_data:
-                                coord.add_audio_duration(ticket, r.audio_data)
+                    try:
+                        async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
+                            async for r in self.server.aiavatar_server.sts.invoke(STSRequest(text=full_text + instructions, session_id=TWITCH_SESSION_ID)):
+                                chunks_to_send.append(r)
+                                if r.audio_data:
+                                    coord.add_audio_duration(ticket, r.audio_data)
+                    except TimeoutError:
+                        # "thinking" is already on screen and needs an end.
+                        await self._send_ui_signal(type="error", utterance_id=utterance_id)
+                        raise
 
                     if not await coord.wait_turn(ticket):
                         return

@@ -189,6 +189,7 @@ pub fn run() {
             commands::settings::save_settings,
             commands::settings::update_setting,
             commands::settings::reload_settings,
+            commands::settings::restart_app,
             commands::windows::save_window_bounds,
             commands::windows::get_avatar_window_bounds,
             commands::windows::set_window_visible,

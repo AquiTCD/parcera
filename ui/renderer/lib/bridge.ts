@@ -32,6 +32,7 @@ export interface ParceraAPI {
   // Settings
   getSettings(): Promise<ParceraSettings>;
   getDefaultSettings(): Promise<ParceraSettings>;
+  restartApp(): Promise<void>;
   saveSettings(settings: ParceraSettings): Promise<OpResult>;
   updateSetting(key: string, value: unknown): Promise<OpResult>;
   reloadSettings(): Promise<ParceraSettings>;

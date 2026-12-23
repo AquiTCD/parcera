@@ -1,3 +1,4 @@
+import asyncio
 import io
 import wave
 from unittest.mock import AsyncMock, MagicMock
@@ -144,15 +145,21 @@ async def test_config_reload_hot_swaps_stt_provider_and_engine_manager(monkeypat
     fake_mgr.start = AsyncMock()
     fake_mgr.stop = AsyncMock()
 
-    monkeypatch.setattr(config_router, "get_speech_status", lambda cfg, models: {"ready": True})
-    monkeypatch.setattr(config_router, "build_stt_engine_manager", lambda provider, cfg: fake_mgr)
+    from core import engine_switch
+
+    monkeypatch.setattr(engine_switch, "get_speech_status", lambda cfg, models: {"ready": True})
+    monkeypatch.setattr(engine_switch, "build_stt_engine_manager", lambda provider, cfg: fake_mgr)
 
     server = MagicMock()
+    server.engine_lock = asyncio.Lock()
+    server.reload_generation = 0
+    server.engine_errors = {}
     server.current_stt_provider = "moonshine"
     server.current_tts_provider = "speech_cpp"
     server.current_llm_provider = "gemini"
     server.current_llm_hash = "{}"
     server.stt_engine_manager = None
+    server.tts_engine_manager = None
     server.tts = None
     server.factory.build_tts.return_value = MagicMock()
     server.reload_llm = AsyncMock()
@@ -176,7 +183,7 @@ async def test_config_reload_hot_swaps_stt_provider_and_engine_manager(monkeypat
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         r1 = await client.post("/config/reload", json={})
         assert r1.status_code == 200
-        assert r1.json()["restart_required"] is False
+        assert r1.json()["status"] == "ok"
         assert r1.json()["stt_active"] == "speech_cpp"
         fake_mgr.start.assert_awaited_once()
         assert server.stt_engine_manager is fake_mgr
@@ -184,7 +191,7 @@ async def test_config_reload_hot_swaps_stt_provider_and_engine_manager(monkeypat
         state["stt_provider"] = "moonshine"
         r2 = await client.post("/config/reload", json={})
         assert r2.status_code == 200
-        assert r2.json()["restart_required"] is False
+        assert r2.json()["status"] == "ok"
         assert r2.json()["stt_active"] == "moonshine"
         fake_mgr.stop.assert_awaited_once()
         assert server.stt_engine_manager is None
