@@ -18,10 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Apple Silicon only: the runner must stay arm64.
           - os: macos-latest
             sidecar_script: bash scripts/prepare_sidecar.sh
-          - os: windows-latest
-            sidecar_script: pwsh scripts/prepare_sidecar.ps1
 
     runs-on: ${{ matrix.os }}
 
@@ -100,5 +99,3 @@ jobs:
           fail_on_unmatched_files: false
           files: |
             src-tauri/target/release/bundle/dmg/*.dmg
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
