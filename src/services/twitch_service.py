@@ -215,6 +215,11 @@ class TwitchService:
             logger.error(f"Error invoking AI from Twitch: {e}")
             self.server.set_busy(TWITCH_SESSION_ID, False)
 
+    def _should_react(self, event_type: str) -> bool:
+        """Whether the AI should respond to this event (react_to_* toggles)."""
+        twitch_cfg = self.server.config.settings.get("twitch", {})
+        return twitch_cfg.get(f"react_to_{event_type}", True) is not False
+
     async def sync_client(self):
         """Synchronize twitch client state with current config."""
         if not hasattr(self.server, "twitch_client") or self.server.twitch_client is None:
@@ -248,7 +253,8 @@ class TwitchService:
             elif event_type == "follow":
                 detail = "Follow"
 
-            await self.enqueue(user_name, detail, event_type=event_type)
+            if self._should_react(event_type):
+                await self.enqueue(user_name, detail, event_type=event_type)
 
         if enabled:
             if not self.server.twitch_client.is_chat_started:
