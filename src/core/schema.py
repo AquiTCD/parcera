@@ -1,8 +1,8 @@
 import os
 import sys
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Optional, List, Dict, Any, Literal
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from typing import Annotated, Optional, List, Dict, Any, Literal
 
 # --- Platform-aware TTS engine path defaults ---
 if sys.platform == "win32":
@@ -13,6 +13,12 @@ else:
     _AIVIS_DEFAULT_ENGINE_PATH = "/Applications/AivisSpeech.app/Contents/Resources/AivisSpeech-Engine/run"
     _VOICEVOX_DEFAULT_ENGINE_PATH = "/Applications/VOICEVOX.app/Contents/Resources/vv-engine/run"
 
+# The settings screen saves "default" as an empty string.
+ThinkingLevel = Annotated[
+    Optional[Literal["low", "medium", "high"]],
+    BeforeValidator(lambda value: value or None),
+]
+
 # --- Sub-Models ---
 
 class GeminiConfig(BaseModel):
@@ -20,7 +26,7 @@ class GeminiConfig(BaseModel):
     model: str = Field(default="gemini-2.0-flash")
     api_key: str = Field(default="")
     temperature: float = Field(default=1.0)
-    thinking_level: Optional[Literal["low", "medium", "high"]] = Field(default=None)
+    thinking_level: ThinkingLevel = Field(default=None)
     persist_history: bool = Field(default=False)
 
 class OpenAIConfig(BaseModel):
@@ -28,7 +34,7 @@ class OpenAIConfig(BaseModel):
     model: str = Field(default="gpt-4o")
     api_key: str = Field(default="")
     temperature: float = Field(default=1.0)
-    thinking_level: Optional[Literal["low", "medium", "high"]] = Field(default=None)
+    thinking_level: ThinkingLevel = Field(default=None)
     persist_history: bool = Field(default=False)
 
 class LocalLLMConfig(BaseModel):

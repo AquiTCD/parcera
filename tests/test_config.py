@@ -39,6 +39,27 @@ def test_config_validation_fallback(caplog):
                 assert "Config validation failed" in caplog.text
 
 
+def test_an_unset_thinking_level_saved_as_empty_is_valid(caplog):
+    """The settings screen saves "default" as an empty string."""
+    dummy_yaml = (
+        "llm:\n"
+        "  providers:\n"
+        "    gemini:\n"
+        "      thinking_level: ''\n"
+        "    openai:\n"
+        "      thinking_level: ''\n"
+    )
+    with patch("builtins.open", mock_open(read_data=dummy_yaml)):
+        with patch("os.path.exists", return_value=True):
+            with patch("os.path.getmtime", return_value=123.456):
+                config = ParceraConfig(settings_path="test_settings.yaml")
+
+    providers = config.get("llm")["providers"]
+    assert providers["gemini"]["thinking_level"] is None
+    assert providers["openai"]["thinking_level"] is None
+    assert "Config validation failed" not in caplog.text
+
+
 def test_knowledge_presets_defaults():
     from src.core.schema import ParceraSettings
 
