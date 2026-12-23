@@ -49,6 +49,7 @@ class TwitchClient:
         self.on_stream_online_callback: Optional[Callable] = None
 
         self.missing_subscriptions: List[str] = []
+        self.react_to_bits = True
         self._worker_task: Optional[asyncio.Task] = None
         self._pending_subscribes: dict = {}
         self._recent_resubscribes: dict = {}
@@ -409,6 +410,12 @@ class TwitchClient:
                 await self.on_tts_message_callback(display_name, text, emotes)
             except Exception as e:
                 logger.error(f"Twitch TTS callback error: {e}", exc_info=True)
+
+        # When the cheer event will trigger the AI, do not answer the same cheer twice.
+        bits = getattr(msg, "bits", 0)
+        if (isinstance(bits, int) and bits > 0 and self.react_to_bits
+                and self.is_eventsub_started and "cheer" not in self.missing_subscriptions):
+            return
 
         if self.wake_word_pattern:
             if not self.wake_word_pattern.search(text):

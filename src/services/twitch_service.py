@@ -218,7 +218,24 @@ class TwitchService:
     def _should_react(self, event_type: str) -> bool:
         """Whether the AI should respond to this event (react_to_* toggles)."""
         twitch_cfg = self.server.config.settings.get("twitch", {})
-        return twitch_cfg.get(f"react_to_{event_type}", True) is not False
+        toggle = "subscribe" if event_type in ("resubscribe", "gift") else event_type
+        return twitch_cfg.get(f"react_to_{toggle}", True) is not False
+
+    @staticmethod
+    def _event_detail(event_type: str, data: dict) -> str:
+        """Text describing an event to the AI; empty for unknown events."""
+        details = {
+            "raid": f"Raid: {data.get('viewers')} viewers",
+            "subscribe": f"Subscription: Tier {data.get('tier')}",
+            "follow": "Follow",
+            "resubscribe": f"Resubscription: {data.get('months')} months",
+            "gift": f"Gifted {data.get('count')} subscriptions",
+            "bits": f"Cheered {data.get('count')} bits",
+        }
+        detail = details.get(event_type, "")
+        if detail and data.get("message"):
+            detail += f". Message: {data['message']}"
+        return detail
 
     async def sync_client(self):
         """Synchronize twitch client state with current config."""
@@ -234,6 +251,7 @@ class TwitchService:
         )
 
         enabled = settings.get("enabled", False)
+        self.server.twitch_client.react_to_bits = self._should_react("bits")
 
         async def chat_callback(user_name, text):
             await self.enqueue(user_name, text, event_type="chat")
@@ -245,15 +263,8 @@ class TwitchService:
 
         async def event_callback(event_type, data):
             user_name = data.get("user_name", "Unknown")
-            detail = ""
-            if event_type == "raid":
-                detail = f"Raid: {data.get('viewers')} viewers"
-            elif event_type == "subscribe":
-                detail = f"Subscription: Tier {data.get('tier')}"
-            elif event_type == "follow":
-                detail = "Follow"
-
-            if event_type in ("raid", "subscribe", "follow") and self._should_react(event_type):
+            detail = self._event_detail(event_type, data)
+            if detail and self._should_react(event_type):
                 await self.enqueue(user_name, detail, event_type=event_type)
 
         if enabled:
