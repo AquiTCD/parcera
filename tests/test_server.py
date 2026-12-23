@@ -61,7 +61,8 @@ def test_reload_config_endpoint(client):
     assert data["restart_required"] == False
 
     # Verify internal calls
-    parcera_server.config.refresh.assert_called_with(new_settings)
+    # reload_stt() calls refresh() again without args, so the request payload is not the last call.
+    parcera_server.config.refresh.assert_any_call(new_settings)
     parcera_server.apply_runtime_config.assert_called()
     parcera_server._sync_to_server.assert_called()
 
