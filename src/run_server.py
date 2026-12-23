@@ -36,6 +36,7 @@ from routers.training_router import create_training_router
 from routers.optional_packages_router import create_optional_packages_router
 from services.twitch_service import TwitchService
 from services.twitch_tts_service import TwitchTTSService
+from core.ws_sender import WsSender
 from services.training_service import TrainingService
 
 from core.interaction import InteractionController
@@ -103,7 +104,7 @@ class ParceraServer(ParceraAvatarBase):
         # Interaction Controller (Orchestrates the pipeline)
         self.controller = InteractionController(self, self.config)
         self.playback_coordinator = PlaybackCoordinator()
-        self._tts_ws: Optional[WebSocket] = None
+        self._tts_ws: Optional[WsSender] = None
         self._tts_client_id: Optional[str] = None
         self.twitch_tts_service = TwitchTTSService(self)
         self.twitch_service = TwitchService(self)
@@ -567,13 +568,11 @@ async def twitch_tts_websocket(websocket: WebSocket):
     cid = f"obs-tts:{uuid.uuid4().hex}"
     prev = parcera_server._tts_ws
     prev_cid = parcera_server._tts_client_id
-    parcera_server._tts_ws = websocket
+    sender = WsSender(websocket)
+    parcera_server._tts_ws = sender
     parcera_server._tts_client_id = cid
-    if prev is not None and prev is not websocket:
-        try:
-            await prev.close(code=4000, reason="replaced")
-        except Exception:
-            pass
+    if prev is not None:
+        await prev.close(code=4000, reason="replaced")
         if prev_cid:
             parcera_server.playback_coordinator.on_client_disconnected(prev_cid)
     logger.info("OBS TTS WebSocket connected (%s).", cid)
@@ -591,7 +590,7 @@ async def twitch_tts_websocket(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        if parcera_server._tts_ws is websocket:
+        if parcera_server._tts_ws is sender:
             parcera_server._tts_ws = None
             parcera_server._tts_client_id = None
             parcera_server.playback_coordinator.on_client_disconnected(cid)

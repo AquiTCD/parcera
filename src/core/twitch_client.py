@@ -26,6 +26,8 @@ class TwitchClient:
 
     def __init__(self, client_id: str, client_secret: str, callback_on_refresh=None):
         self._lock = asyncio.Lock()
+        self._chat_lock = asyncio.Lock()
+        self._main_loop: Optional[asyncio.AbstractEventLoop] = None
         self.client_id = client_id
         self.client_secret = client_secret
         self.callback_on_refresh = callback_on_refresh
@@ -47,6 +49,30 @@ class TwitchClient:
         self.wake_word_pattern: Optional[re.Pattern] = None
         self.ignored_users: set[str] = set()
         self.ng_words_patterns: List[re.Pattern] = []
+
+    def bind_main_loop(self):
+        """Remember the application loop. Must be called from that loop."""
+        self._main_loop = asyncio.get_running_loop()
+
+    def _on_main_loop(self, handler: Callable) -> Callable:
+        """Wrap a handler so it runs on the application loop.
+
+        twitchAPI invokes callbacks on its own socket thread and loop.
+        """
+        async def dispatch(data):
+            main_loop = self._main_loop
+            if main_loop is None or main_loop is asyncio.get_running_loop():
+                await handler(data)
+                return
+            future = asyncio.run_coroutine_threadsafe(handler(data), main_loop)
+            future.add_done_callback(self._log_handler_error)
+
+        return dispatch
+
+    @staticmethod
+    def _log_handler_error(future):
+        if not future.cancelled() and future.exception() is not None:
+            logger.error(f"Twitch handler failed: {future.exception()}", exc_info=future.exception())
 
     def _compile_regex(self, pattern_str: str, desc: str) -> Optional[re.Pattern]:
         try:
@@ -112,26 +138,31 @@ class TwitchClient:
             logger.error("Twitch client not initialized. Cannot start chat.")
             return False
 
-        self.on_message_callback = on_message
-        self.on_tts_message_callback = on_tts_message
+        async with self._chat_lock:
+            self.bind_main_loop()
+            self.on_message_callback = on_message
+            self.on_tts_message_callback = on_tts_message
 
-        try:
-            if self.chat:
-                self.chat.stop()
+            if self.chat and self.is_chat_started:
+                return True
 
-            self.chat = await Chat(self.twitch)
+            try:
+                if self.chat:
+                    self.chat.stop()
 
-            # Register events
-            self.chat.register_event(ChatEvent.READY, self._on_chat_ready)
-            self.chat.register_event(ChatEvent.MESSAGE, self._on_chat_message)
+                self.chat = await Chat(self.twitch)
 
-            self.chat.start()
-            self.is_chat_started = True
-            logger.info(f"Twitch Chat listener started.")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to start Twitch chat: {e}")
-            return False
+                # Register events. READY stays on the chat loop because it joins the room.
+                self.chat.register_event(ChatEvent.READY, self._on_chat_ready)
+                self.chat.register_event(ChatEvent.MESSAGE, self._on_main_loop(self._on_chat_message))
+
+                self.chat.start()
+                self.is_chat_started = True
+                logger.info(f"Twitch Chat listener started.")
+                return True
+            except Exception as e:
+                logger.error(f"Failed to start Twitch chat: {e}")
+                return False
 
     async def start_eventsub(self, on_event: Callable):
         """Connect to Twitch EventSub via WebSocket."""
@@ -140,6 +171,7 @@ class TwitchClient:
                 logger.error("Twitch client not initialized. Cannot start EventSub.")
                 return False
 
+            self.bind_main_loop()
             self.on_event_callback = on_event
 
             try:
@@ -193,7 +225,7 @@ class TwitchClient:
 
                 # Attempt a probe subscription. This will succeed once the websocket session is initialized.
                 # In twitchAPI 4.5.0, this handles the underlying session/ID check.
-                await self.eventsub.listen_channel_follow_v2(user.id, user.id, self._on_follow)
+                await self.eventsub.listen_channel_follow_v2(user.id, user.id, self._on_main_loop(self._on_follow))
                 
                 # Success! Capture the Session ID for the UI
                 sid = getattr(self.eventsub, "session_id", None)
@@ -204,8 +236,8 @@ class TwitchClient:
                 logger.info(f"Twitch EventSub session established (ID: {self.session_id})")
 
                 # Fast-track remaining subscriptions
-                await self.eventsub.listen_channel_raid(self._on_raid, to_broadcaster_user_id=user.id)
-                await self.eventsub.listen_channel_subscribe(user.id, self._on_subscribe)
+                await self.eventsub.listen_channel_raid(self._on_main_loop(self._on_raid), to_broadcaster_user_id=user.id)
+                await self.eventsub.listen_channel_subscribe(user.id, self._on_main_loop(self._on_subscribe))
                 
                 logger.info("Twitch: All EventSub subscriptions registered successfully.")
                 self.is_eventsub_started = True 
