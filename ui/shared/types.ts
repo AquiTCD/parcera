@@ -54,7 +54,32 @@ export interface TwitchTTSSettings {
   max_queue_size?: number;
 }
 
+export type TwitchOverlayEventKey =
+  | 'follow' | 'subscribe' | 'resubscribe' | 'gift' | 'raid' | 'bits' | 'first_in_stream' | 'first_ever';
+
+export interface TwitchOverlayEventSettings {
+  enabled?: boolean;
+  message?: string;
+  image?: string;
+  /** Preset name, "none", or a path to an mp3 / wav file. */
+  sound?: string;
+  transition?: 'fade' | 'pop' | 'slide_up' | 'slide_down';
+}
+
+export interface TwitchOverlaySettings {
+  volume?: number;
+  duration_seconds?: number;
+  /** Message height in the source: 0 top, 100 bottom. */
+  text_position?: number;
+  text_color?: string;
+  /** Share of the source's shorter side, in percent. */
+  text_size?: number;
+  events?: Partial<Record<TwitchOverlayEventKey, TwitchOverlayEventSettings>>;
+}
+
 export interface TwitchSettings {
+  overlay?: TwitchOverlaySettings;
+  react_to_bits?: boolean;
   enabled?: boolean;
   client_id?: string;
   client_secret?: string;
@@ -63,6 +88,10 @@ export interface TwitchSettings {
   ng_words?: string[];
   ignored_users?: string[];
   response_speed?: string;
+  show_comments?: boolean;
+  comment_background?: number;
+  comment_font_size?: number;
+  comment_start?: 'top' | 'bottom';
   react_to_raid?: boolean;
   react_to_follow?: boolean;
   react_to_subscribe?: boolean;

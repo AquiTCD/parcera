@@ -68,6 +68,28 @@ pub async fn twitch_test_event(
 }
 
 #[tauri::command]
+pub async fn twitch_test_overlay(
+    state: State<'_, AppState>,
+    key: String,
+    overrides: Option<serde_json::Value>,
+) -> Result<OpResult, String> {
+    let port = state.settings.lock().map_err(|e| e.to_string())?.get_port();
+    let url = python_url(port, "/twitch/test-overlay");
+    let body = serde_json::json!({ "key": key, "override": overrides });
+
+    match reqwest::Client::new().post(&url).json(&body).send().await {
+        Ok(res) if res.status().is_success() => Ok(OpResult::ok()),
+        Ok(res) => {
+            let body: serde_json::Value = res.json().await.unwrap_or_default();
+            Ok(OpResult::err(
+                body["detail"].as_str().unwrap_or("テスト表示に失敗しました").to_string(),
+            ))
+        }
+        Err(e) => Ok(OpResult::err(e.to_string())),
+    }
+}
+
+#[tauri::command]
 pub async fn get_twitch_status(state: State<'_, AppState>) -> Result<TwitchStatus, String> {
     let port = state.settings.lock().map_err(|e| e.to_string())?.get_port();
     let url = python_url(port, "/twitch/status");
@@ -76,7 +98,7 @@ pub async fn get_twitch_status(state: State<'_, AppState>) -> Result<TwitchStatu
         Ok(res) if res.status().is_success() => {
             res.json::<TwitchStatus>().await.map_err(|e| e.to_string())
         }
-        _ => Ok(TwitchStatus { initialized: false, user: None, session_id: None }),
+        _ => Ok(TwitchStatus { initialized: false, user: None, session_id: None, missing_subscriptions: Vec::new() }),
     }
 }
 
@@ -87,7 +109,7 @@ mod tests {
 
     #[test]
     fn twitch_status_uninitialized_default() {
-        let s = TwitchStatus { initialized: false, user: None, session_id: None };
+        let s = TwitchStatus { initialized: false, user: None, session_id: None, missing_subscriptions: Vec::new() };
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["initialized"], false);
         assert!(v.get("user").map_or(true, |u| u.is_null()));

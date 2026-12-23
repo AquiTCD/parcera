@@ -101,6 +101,8 @@ export const api: ParceraAPI = {
   twitchGetAuthStatus: () => invoke<boolean>('twitch_get_auth_status'),
   twitchClearAuth: () => invoke<boolean>('twitch_clear_auth'),
   twitchTestEvent: (eventType) => invoke<OpResult>('twitch_test_event', { eventType }),
+  twitchTestOverlay: (key, overrides) => invoke<OpResult>('twitch_test_overlay', { key, overrides }),
+  selectOverlayAsset: (kind) => invoke<string | null>('select_overlay_asset', { kind }),
   getTwitchStatus: () => invoke<TwitchStatus>('get_twitch_status'),
   onTwitchAuthStatus: (cb) => makeListener<{ success: boolean }>('twitch-auth-status', cb),
 

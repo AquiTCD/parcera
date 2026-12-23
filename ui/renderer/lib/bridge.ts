@@ -8,6 +8,7 @@ export type TwitchStatus = {
   initialized: boolean;
   user?: { display_name: string; login: string };
   session_id?: string;
+  missing_subscriptions?: string[];
 };
 
 export type OpResult = { success: boolean; error?: string; restart_required?: boolean };
@@ -64,6 +65,8 @@ export interface ParceraAPI {
   twitchGetAuthStatus(): Promise<boolean>;
   twitchClearAuth(): Promise<boolean>;
   twitchTestEvent(eventType: string): Promise<OpResult>;
+  twitchTestOverlay(key: string, overrides?: Record<string, unknown>): Promise<OpResult>;
+  selectOverlayAsset(kind: 'image' | 'sound'): Promise<string | null>;
   getTwitchStatus(): Promise<TwitchStatus>;
   onTwitchAuthStatus(cb: (status: { success: boolean }) => void): () => void;
 

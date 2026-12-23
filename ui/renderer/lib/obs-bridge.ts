@@ -87,6 +87,8 @@ export const obsApi: ParceraAPI = {
   twitchGetAuthStatus: noopPromise(false),
   twitchClearAuth: noopPromise(false),
   twitchTestEvent: noopPromise({ success: false } as OpResult),
+  twitchTestOverlay: noopPromise({ success: false } as OpResult),
+  selectOverlayAsset: noopPromise(null as string | null),
   getTwitchStatus: noopPromise({ initialized: false } as TwitchStatus),
   onTwitchAuthStatus: noopUnsubscribe,
 

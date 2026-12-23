@@ -60,6 +60,8 @@ pub struct TwitchStatus {
     pub initialized: bool,
     pub user: Option<TwitchUser>,
     pub session_id: Option<String>,
+    #[serde(default)]
+    pub missing_subscriptions: Vec<String>,
 }
 
 pub const MAX_LOG_HISTORY: usize = 1000;
