@@ -11,6 +11,7 @@
 export interface ParceraSettings {
   verbose?: boolean;
   profile_mode?: boolean;
+  log_retention_days?: number;
   simple_log?: boolean;                  // If true, only chat logs are shown in terminal
   log_level?: string;                    // "DEBUG" | "INFO" | "WARNING" | "ERROR"
   merge_request_threshold?: number;      // Seconds to merge consecutive requests
@@ -320,6 +321,17 @@ export interface LogRecord {
   uid?: string;
   msg: string;
   data?: Record<string, unknown>;
+}
+
+export interface LogFilter {
+  preset: 'review' | 'investigate' | 'all';
+  warnings_only: boolean;
+  category: string | null;
+}
+
+export interface LogPage {
+  records: LogRecord[];
+  next_before: number | null;
 }
 
 export interface ModelDownloadProgress {

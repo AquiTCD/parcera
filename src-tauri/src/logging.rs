@@ -311,6 +311,11 @@ impl LogSink {
         record
     }
 
+    /// Where the files are, once attached.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.lock().dir.clone()
+    }
+
     pub fn history(&self) -> Vec<LogRecord> {
         self.lock().history.iter().cloned().collect()
     }

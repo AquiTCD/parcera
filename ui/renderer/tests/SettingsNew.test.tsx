@@ -21,6 +21,8 @@ vi.mock('@/lib/api', () => ({
     selectDirectory: vi.fn(),
     resolveLocalPath: vi.fn((p: string) => `file://${p}`),
     getLogHistory: vi.fn().mockResolvedValue([]),
+    listLogDates: vi.fn().mockResolvedValue([]),
+    readLogs: vi.fn().mockResolvedValue({ records: [], next_before: null }),
     onLogMessage: vi.fn(() => vi.fn()),
     checkModelCached: vi.fn().mockResolvedValue(false),
     downloadModel: vi.fn(() => vi.fn()),

@@ -67,6 +67,9 @@ export const obsApi: ParceraAPI = {
 
   // Logs — not accessible in OBS mode
   getLogHistory: noopPromise([] as LogEntry[]),
+  listLogDates: noopPromise([] as string[]),
+  readLogs: noopPromise({ records: [] as LogEntry[], next_before: null }),
+  exportLogs: noopPromise(null),
   onLogMessage: noopUnsubscribe,
 
   // Models — forward to Python backend

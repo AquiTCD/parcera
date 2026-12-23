@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import type { ParceraAPI, Rect, LogEntry, OpResult, TwitchStatus, DownloadProgress } from './bridge';
+import type { LogPage } from '../../shared/types';
 import type { ParceraSettings } from '../../shared/types';
 
 function makeListener<T>(eventName: string, cb: (payload: T) => void): () => void {
@@ -62,6 +63,9 @@ export const api: ParceraAPI = {
 
   // Logs
   getLogHistory: () => invoke<LogEntry[]>('get_log_history'),
+  listLogDates: () => invoke<string[]>('list_log_dates'),
+  readLogs: (date, filter, before, limit) => invoke<LogPage>('read_logs', { date, filter, before, limit }),
+  exportLogs: (date, filter) => invoke<number | null>('export_logs', { date, filter }),
   onLogMessage: (cb) => makeListener<LogEntry>('sidecar-log', cb),
 
   // Models — HTTP direct to Python backend; no Tauri commands needed

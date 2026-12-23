@@ -21,6 +21,9 @@ vi.mock('@/lib/api', () => ({
     selectDirectory: vi.fn(),
     resolveLocalPath: vi.fn((p: string) => `file://${p}`),
     getLogHistory: vi.fn().mockResolvedValue([]),
+    listLogDates: vi.fn().mockResolvedValue([]),
+    readLogs: vi.fn().mockResolvedValue({ records: [], next_before: null }),
+    exportLogs: vi.fn().mockResolvedValue(null),
     onLogMessage: vi.fn(() => vi.fn()),
     checkModelCached: vi.fn().mockResolvedValue(false),
     downloadModel: vi.fn(() => vi.fn()),
@@ -95,7 +98,7 @@ describe('DeveloperSection', () => {
 
     it('shows the message of each log record', async () => {
       const record = { ts: '2026-01-01T00:00:00+09:00', level: 'INFO', cat: 'conversation', src: 'x', msg: 'こんにちは' };
-      vi.mocked(api.getLogHistory).mockResolvedValueOnce([record as any]);
+      vi.mocked(api.readLogs).mockResolvedValueOnce({ records: [record as any], next_before: null });
       render(<DeveloperSection {...mockProps} />);
       expect(await screen.findByText('こんにちは')).toBeInTheDocument();
     });

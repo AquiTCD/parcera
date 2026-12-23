@@ -1,4 +1,4 @@
-import type { ParceraSettings, LogRecord } from '../../shared/types';
+import type { ParceraSettings, LogRecord, LogFilter, LogPage } from '../../shared/types';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -54,6 +54,10 @@ export interface ParceraAPI {
 
   // Logs
   getLogHistory(): Promise<LogEntry[]>;
+  listLogDates(): Promise<string[]>;
+  readLogs(date: string, filter: LogFilter, before: number | null, limit: number): Promise<LogPage>;
+  /** Number of records written, or null if the save dialog was cancelled. */
+  exportLogs(date: string, filter: LogFilter): Promise<number | null>;
   onLogMessage(cb: (log: LogEntry) => void): () => void;
 
   // Models (HTTP direct calls to Python backend)

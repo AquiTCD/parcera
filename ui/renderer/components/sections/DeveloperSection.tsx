@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { api } from '../../lib/api';
 import { SectionProps } from './types';
 import { FieldRow } from './shared';
@@ -8,18 +8,7 @@ import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import type { LogRecord } from '../../../shared/types';
-
-const formatLogLine = (l: LogRecord) => `[${l.ts}] [${l.level}] [${l.cat}] ${l.msg}`;
-
-const logColor = (l: LogRecord) => {
-  if (l.level === 'ERROR' || l.level === 'CRITICAL') return 'text-red-400';
-  if (l.level === 'WARNING') return 'text-amber-400';
-  if (l.cat === 'conversation') return 'text-cyan-400';
-  if (l.cat === 'integration') return 'text-yellow-400';
-  if (l.level === 'DEBUG') return 'text-stone-600';
-  return 'text-stone-400';
-};
+import { LogViewer } from '../logs/LogViewer';
 
 export const DeveloperSection: React.FC<SectionProps> = ({
   settings,
@@ -27,82 +16,9 @@ export const DeveloperSection: React.FC<SectionProps> = ({
   updateRoot,
   updateNested,
 }) => {
-  const [logs, setLogs] = useState<LogRecord[]>([]);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    api.getLogHistory().then((history) => {
-      setLogs(history.slice(-100));
-    });
-    return api.onLogMessage((log) => {
-      setLogs((prev) => [...prev.slice(-100), log]);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [logs]);
-
   return (
     <div className="space-y-6">
-      {/* ログビューア */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>ログビューア</CardTitle>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const text = logs.map(formatLogLine).join('\n');
-                  navigator.clipboard.writeText(text).catch(() => {});
-                }}
-              >
-                コピー
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const text = logs.map(formatLogLine).join('\n');
-                  const blob = new Blob([text], { type: 'text/plain' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-                  a.download = `parcera-log-${ts}.txt`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                保存
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setLogs([])}>
-                クリア
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div
-            ref={scrollRef}
-            className="log-viewer bg-stone-950 border border-border rounded-md p-3 h-64 overflow-y-auto text-xs font-mono"
-          >
-            {logs.length === 0 && (
-              <div className="text-muted-foreground/50">ログを待機中...</div>
-            )}
-            {logs.map((log, i) => (
-              <div key={i} className="mb-1">
-                <span className="text-stone-600 mr-2">[{log.ts}]</span>
-                <span className={logColor(log)}>{log.msg}</span>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <LogViewer />
 
       {/* ログ設定 */}
       <Card>
@@ -119,6 +35,22 @@ export const DeveloperSection: React.FC<SectionProps> = ({
               onCheckedChange={(v) => updateRoot('profile_mode', v)}
             />
           </div>
+          <FieldRow label="ログを残す期間">
+            <Select
+              value={String(settings.log_retention_days ?? 30)}
+              onValueChange={(v) => updateRoot('log_retention_days', Number(v))}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">7日</SelectItem>
+                <SelectItem value="30">30日</SelectItem>
+                <SelectItem value="90">90日</SelectItem>
+                <SelectItem value="0">無期限（合計500MBまで）</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
         </CardContent>
       </Card>
 

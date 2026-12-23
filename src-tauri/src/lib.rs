@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod log_query;
 pub mod logging;
 pub mod python_client;
 pub mod settings_store;
@@ -197,6 +198,9 @@ pub fn run() {
             commands::dialogs::select_directory,
             commands::dialogs::select_overlay_asset,
             commands::logs::get_log_history,
+            commands::logs::list_log_dates,
+            commands::logs::read_logs,
+            commands::logs::export_logs,
             commands::twitch::twitch_start_auth,
             commands::twitch::twitch_get_auth_status,
             commands::twitch::twitch_clear_auth,
