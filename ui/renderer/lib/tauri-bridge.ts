@@ -57,7 +57,7 @@ export const api: ParceraAPI = {
     }
     return filePath;
   },
-  selectDirectory: (currentPath?) => invoke<string | null>('select_directory', { current_path: currentPath }),
+  selectDirectory: (currentPath?) => invoke<string | null>('select_directory', { currentPath }),
 
   // Logs
   getLogHistory: () => invoke<LogEntry[]>('get_log_history'),
@@ -100,7 +100,7 @@ export const api: ParceraAPI = {
   twitchStartAuth: () => invoke<void>('twitch_start_auth'),
   twitchGetAuthStatus: () => invoke<boolean>('twitch_get_auth_status'),
   twitchClearAuth: () => invoke<boolean>('twitch_clear_auth'),
-  twitchTestEvent: (eventType) => invoke<OpResult>('twitch_test_event', { event_type: eventType }),
+  twitchTestEvent: (eventType) => invoke<OpResult>('twitch_test_event', { eventType }),
   getTwitchStatus: () => invoke<TwitchStatus>('get_twitch_status'),
   onTwitchAuthStatus: (cb) => makeListener<{ success: boolean }>('twitch-auth-status', cb),
 

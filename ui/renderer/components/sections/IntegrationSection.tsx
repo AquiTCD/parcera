@@ -41,6 +41,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   const [obsTtsFileUri, setObsTtsFileUri] = useState<string | null>(null);
   const [testTtsText, setTestTtsText] = useState('これはコメント読み上げのテストです！');
   const [testTtsBusy, setTestTtsBusy] = useState(false);
+  const [testEventError, setTestEventError] = useState<string | null>(null);
 
   const port = settings.app?.port || DEFAULT_PORT;
   const ttsProvider = settings.tts?.provider || 'aivisspeech';
@@ -107,10 +108,12 @@ export const IntegrationSection: React.FC<SectionProps> = ({
   }, [isAuthorized, !!sessionId]);
 
   const handleTestEvent = async (type: string) => {
+    setTestEventError(null);
     try {
-      await api.twitchTestEvent(type);
-    } catch {
-      // ignore
+      const res = await api.twitchTestEvent(type);
+      if (res && !res.success) setTestEventError(res.error || 'テストに失敗しました');
+    } catch (e) {
+      setTestEventError(String(e));
     }
   };
 
@@ -276,6 +279,7 @@ export const IntegrationSection: React.FC<SectionProps> = ({
           {/* 反応するイベント */}
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">反応するイベント</h4>
+            {testEventError && <p className="text-xs text-destructive">{testEventError}</p>}
             {(
               [
                 { key: 'react_to_follow', label: 'フォローに反応する', eventType: 'follow' },
