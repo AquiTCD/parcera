@@ -346,6 +346,10 @@ async def test_twitch_client_eventsub_setup():
     mock_eventsub.listen_channel_raid = AsyncMock()
     mock_eventsub.listen_channel_follow = AsyncMock()
     mock_eventsub.listen_channel_subscribe = AsyncMock()
+    mock_eventsub.listen_channel_subscription_message = AsyncMock()
+    mock_eventsub.listen_channel_subscription_gift = AsyncMock()
+    mock_eventsub.listen_channel_cheer = AsyncMock()
+    mock_eventsub.listen_stream_online = AsyncMock()
     
     with patch("core.twitch_client.Twitch", return_value=mock_twitch):
         with patch("core.twitch_client.EventSubWebsocket", return_value=mock_eventsub):
@@ -368,6 +372,10 @@ async def test_twitch_client_eventsub_setup():
                 mock_eventsub.listen_channel_raid = AsyncMock()
                 mock_eventsub.listen_channel_follow_v2 = AsyncMock()
                 mock_eventsub.listen_channel_subscribe = AsyncMock()
+                mock_eventsub.listen_channel_subscription_message = AsyncMock()
+                mock_eventsub.listen_channel_subscription_gift = AsyncMock()
+                mock_eventsub.listen_channel_cheer = AsyncMock()
+                mock_eventsub.listen_stream_online = AsyncMock()
 
                 with patch("core.twitch_client.EventSubWebsocket", return_value=mock_eventsub):
                     await client.start_eventsub(on_event=AsyncMock())
@@ -376,7 +384,7 @@ async def test_twitch_client_eventsub_setup():
                     mock_eventsub.start.assert_called_once()
                     
                     # Direct await of the worker avoids any event loop isolation issues in tests
-                    await client._subscription_worker()
+                    await client._worker_task
 
                     # Verify subscriptions (Raid, Sub, Follow)
                     mock_eventsub.listen_channel_raid.assert_called_once()
@@ -397,26 +405,34 @@ async def test_twitch_client_eventsub_handlers():
     # Generic _dispatch_event test (Will fail until we refactor)
     # We will test the current _on_raid, _on_follow, etc for now
     
+    client.SUBSCRIBE_HOLD_SECONDS = 0.01
+    user = {"user_id": "1", "user_login": "bot", "user_name": "Bot"}
+
     # 1. Raid
     raid_mock = MagicMock()
-    raid_mock.event.from_broadcaster_user_name = "RaiderBot"
+    raid_mock.event.from_broadcaster_user_id = "1"
+    raid_mock.event.from_broadcaster_user_login = "bot"
+    raid_mock.event.from_broadcaster_user_name = "Bot"
     raid_mock.event.viewers = 100
     await client._on_raid(raid_mock)
-    client.on_event_callback.assert_called_with("raid", {"user_name": "RaiderBot", "viewers": 100})
-    
+    client.on_event_callback.assert_called_with("raid", {**user, "viewers": 100})
+
     # 2. Follow
     follow_mock = MagicMock()
-    follow_mock.event.user_name = "FollowerBot"
+    for key, value in user.items():
+        setattr(follow_mock.event, key, value)
     await client._on_follow(follow_mock)
-    client.on_event_callback.assert_called_with("follow", {"user_name": "FollowerBot"})
-    
+    client.on_event_callback.assert_called_with("follow", user)
+
     # 3. Subscribe
     sub_mock = MagicMock()
-    sub_mock.event.user_name = "SubBot"
+    for key, value in user.items():
+        setattr(sub_mock.event, key, value)
     sub_mock.event.tier = "1000"
     sub_mock.event.is_gift = False
     await client._on_subscribe(sub_mock)
-    client.on_event_callback.assert_called_with("subscribe", {"user_name": "SubBot", "tier": "1000", "is_gift": False})
+    await asyncio.sleep(0.05)
+    client.on_event_callback.assert_called_with("subscribe", {**user, "tier": "1000"})
 
 @pytest.mark.anyio
 async def test_twitch_client_subscription_worker_retry():
@@ -428,6 +444,10 @@ async def test_twitch_client_subscription_worker_retry():
     mock_eventsub.listen_channel_raid = AsyncMock()
     mock_eventsub.listen_channel_follow_v2 = AsyncMock()
     mock_eventsub.listen_channel_subscribe = AsyncMock()
+    mock_eventsub.listen_channel_subscription_message = AsyncMock()
+    mock_eventsub.listen_channel_subscription_gift = AsyncMock()
+    mock_eventsub.listen_channel_cheer = AsyncMock()
+    mock_eventsub.listen_stream_online = AsyncMock()
     
     client = TwitchClient("id", "secret")
     client.twitch = mock_twitch
@@ -442,6 +462,10 @@ async def test_twitch_client_subscription_worker_retry():
         mock_eventsub.listen_channel_raid = AsyncMock()
         mock_eventsub.listen_channel_follow_v2 = AsyncMock()
         mock_eventsub.listen_channel_subscribe = AsyncMock()
+        mock_eventsub.listen_channel_subscription_message = AsyncMock()
+        mock_eventsub.listen_channel_subscription_gift = AsyncMock()
+        mock_eventsub.listen_channel_cheer = AsyncMock()
+        mock_eventsub.listen_stream_online = AsyncMock()
 
         with patch("core.twitch_client.EventSubWebsocket", return_value=mock_eventsub):
             from src.core.twitch_client import TwitchClient

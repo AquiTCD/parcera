@@ -79,10 +79,13 @@ def create_twitch_router(get_server):
                 if not session_id and hasattr(es, 'active_session') and es.active_session:
                     session_id = getattr(es.active_session, 'id', None)
 
+        missing = getattr(server.twitch_client, "missing_subscriptions", []) if is_initialized else []
+
         return {
             "initialized": is_initialized,
             "user": user_info,
-            "session_id": session_id
+            "session_id": session_id,
+            "missing_subscriptions": missing if isinstance(missing, list) else [],
         }
 
     @router.post("/stop")

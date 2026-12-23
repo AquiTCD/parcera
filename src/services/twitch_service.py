@@ -253,7 +253,7 @@ class TwitchService:
             elif event_type == "follow":
                 detail = "Follow"
 
-            if self._should_react(event_type):
+            if event_type in ("raid", "subscribe", "follow") and self._should_react(event_type):
                 await self.enqueue(user_name, detail, event_type=event_type)
 
         if enabled:

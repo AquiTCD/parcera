@@ -1,9 +1,10 @@
 import logging
 import asyncio
 import re
+import time
 from typing import List, Optional, Callable
 from twitchAPI.twitch import Twitch
-from twitchAPI.type import AuthScope, ChatEvent
+from twitchAPI.type import AuthScope, ChatEvent, EventSubSubscriptionConflict
 from twitchAPI.chat import Chat, ChatMessage, EventData
 from twitchAPI.eventsub.websocket import EventSubWebsocket
 from twitchAPI.object.eventsub import ChannelRaidEvent, ChannelFollowEvent, ChannelSubscribeEvent
@@ -13,6 +14,10 @@ logger = logging.getLogger(__name__)
 class TwitchClient:
     EVENTSUB_RETRIES = 20
     EVENTSUB_RETRY_INTERVAL = 0.5
+    # A resub shared in chat can arrive beside a plain subscribe; wait to tell them apart.
+    # Estimate, not yet checked against real events.
+    SUBSCRIBE_HOLD_SECONDS = 5.0
+    ANONYMOUS_NAME = "匿名さん"
     
     DEFAULT_SCOPES = [
         AuthScope.CHAT_READ,
@@ -41,6 +46,12 @@ class TwitchClient:
         self.on_message_callback: Optional[Callable] = None
         self.on_tts_message_callback: Optional[Callable] = None
         self.on_event_callback: Optional[Callable] = None
+        self.on_stream_online_callback: Optional[Callable] = None
+
+        self.missing_subscriptions: List[str] = []
+        self._worker_task: Optional[asyncio.Task] = None
+        self._pending_subscribes: dict = {}
+        self._recent_resubscribes: dict = {}
 
         # State and Filtering
         self.is_chat_started = False
@@ -175,10 +186,12 @@ class TwitchClient:
             self.on_event_callback = on_event
 
             try:
-                if self.is_eventsub_started:
+                subscribing = self._worker_task is not None and not self._worker_task.done()
+                if self.is_eventsub_started or (self.eventsub and subscribing):
                     logger.debug("Twitch EventSub is already started. Skipping.")
                     return True
 
+                self._cancel_subscription_worker()
                 if self.eventsub:
                     await self.eventsub.stop()
 
@@ -213,45 +226,64 @@ class TwitchClient:
                 logger.error(f"EventSub setup error: {e}")
                 return False
 
+    def _subscriptions(self, user_id: str) -> dict:
+        """Name -> coroutine factory for every EventSub subscription."""
+        es = self.eventsub
+        wrap = self._on_main_loop
+        return {
+            "follow": lambda: es.listen_channel_follow_v2(user_id, user_id, wrap(self._on_follow)),
+            "raid": lambda: es.listen_channel_raid(wrap(self._on_raid), to_broadcaster_user_id=user_id),
+            "subscribe": lambda: es.listen_channel_subscribe(user_id, wrap(self._on_subscribe)),
+            "resubscribe": lambda: es.listen_channel_subscription_message(user_id, wrap(self._on_resubscribe)),
+            "gift": lambda: es.listen_channel_subscription_gift(user_id, wrap(self._on_gift)),
+            "cheer": lambda: es.listen_channel_cheer(user_id, wrap(self._on_cheer)),
+            "stream_online": lambda: es.listen_stream_online(user_id, wrap(self._on_stream_online)),
+        }
+
     async def _subscription_worker(self):
         """Background worker to establish EventSub subscriptions once session ID is ready."""
         logger.debug("Twitch: Subscription worker started.")
-        for i in range(self.EVENTSUB_RETRIES): 
-            try:
-                user = await self.get_me()
-                if not user:
-                    await asyncio.sleep(self.EVENTSUB_RETRY_INTERVAL)
-                    continue
-
-                # Attempt a probe subscription. This will succeed once the websocket session is initialized.
-                # In twitchAPI 4.5.0, this handles the underlying session/ID check.
-                await self.eventsub.listen_channel_follow_v2(user.id, user.id, self._on_main_loop(self._on_follow))
-                
-                # Success! Capture the Session ID for the UI
-                sid = getattr(self.eventsub, "session_id", None)
-                if not sid and hasattr(self.eventsub, 'active_session') and self.eventsub.active_session:
-                    sid = getattr(self.eventsub.active_session, 'id', None) or getattr(self.eventsub.active_session, 'session_id', None)
-                
-                self.session_id = sid
-                logger.info(f"Twitch EventSub session established (ID: {self.session_id})")
-
-                # Fast-track remaining subscriptions
-                await self.eventsub.listen_channel_raid(self._on_main_loop(self._on_raid), to_broadcaster_user_id=user.id)
-                await self.eventsub.listen_channel_subscribe(user.id, self._on_main_loop(self._on_subscribe))
-                
-                logger.info("Twitch: All EventSub subscriptions registered successfully.")
-                self.is_eventsub_started = True 
-                return
-            except Exception as e:
-                # Expected error while socket is still warming up
-                if "NoneType" in str(e) or "attribute 'id'" in str(e):
-                    logger.debug(f"Twitch: Connection warming up (attempt {i+1}/{self.EVENTSUB_RETRIES})...")
-                else:
-                    logger.warning(f"Twitch: Unexpected subscription error (attempt {i+1}): {e}")
-            
+        pending: Optional[dict] = None
+        for i in range(self.EVENTSUB_RETRIES):
+            user = await self.get_me()
+            if user:
+                if pending is None:
+                    pending = self._subscriptions(user.id)
+                for name, subscribe in list(pending.items()):
+                    try:
+                        await subscribe()
+                    except EventSubSubscriptionConflict:
+                        pass  # Already subscribed on this session.
+                    except Exception as e:
+                        logger.debug(f"Twitch: Subscribing to {name} failed (attempt {i+1}): {e}")
+                        continue
+                    del pending[name]
+                self.missing_subscriptions = list(pending)
+                if not pending:
+                    break
             await asyncio.sleep(self.EVENTSUB_RETRY_INTERVAL)
+
+        if pending is None or len(pending) == len(self._subscriptions("")):
+            logger.error("Twitch: Failed to establish EventSub subscriptions.")
+            return
+
+        sid = getattr(self.eventsub, "session_id", None)
+        if not sid and getattr(self.eventsub, "active_session", None):
+            sid = getattr(self.eventsub.active_session, "id", None)
+        self.session_id = sid if isinstance(sid, str) else None
+        self.is_eventsub_started = True
+        if pending:
+            logger.warning(f"Twitch: EventSub subscriptions unavailable: {', '.join(pending)}")
         else:
-            logger.error("Twitch: Failed to establish EventSub subscriptions within 10s timeout.")
+            logger.info("Twitch: All EventSub subscriptions registered successfully.")
+
+    def _cancel_subscription_worker(self):
+        if self._worker_task is not None and not self._worker_task.done():
+            self._worker_task.cancel()
+        self._worker_task = None
+        for task in self._pending_subscribes.values():
+            task.cancel()
+        self._pending_subscribes.clear()
 
     async def _on_eventsub_ready(self, *args, **kwargs):
         """Called when EventSub websocket is connected and session_id is available."""
@@ -266,30 +298,88 @@ class TwitchClient:
         """Called when EventSub encountered an error."""
         logger.error(f"Twitch EventSub Error: [{event_id}] {message}")
 
+    def _contains_ng_word(self, *values) -> bool:
+        return any(p.search(v) for p in self.ng_words_patterns for v in values if v)
+
     async def _dispatch_event(self, event_type: str, data: dict):
+        login = data.get("user_login")
+        if login and login.lower() in self.ignored_users:
+            return
+        if self._contains_ng_word(data.get("user_name"), login):
+            return
+        if "message" in data and self._contains_ng_word(data["message"]):
+            data = {**data, "message": ""}
         if self.on_event_callback:
             await self.on_event_callback(event_type, data)
 
+    def _event_user(self, event) -> dict:
+        return {
+            "user_id": event.user_id,
+            "user_login": event.user_login,
+            "user_name": event.user_name or self.ANONYMOUS_NAME,
+        }
+
     async def _on_raid(self, data: ChannelRaidEvent):
-        logger.info(f"Twitch Event: Raid from {data.event.from_broadcaster_user_name} ({data.event.viewers} viewers)")
+        event = data.event
+        logger.info(f"Twitch Event: Raid from {event.from_broadcaster_user_name} ({event.viewers} viewers)")
         await self._dispatch_event("raid", {
-            "user_name": data.event.from_broadcaster_user_name,
-            "viewers": data.event.viewers
+            "user_id": event.from_broadcaster_user_id,
+            "user_login": event.from_broadcaster_user_login,
+            "user_name": event.from_broadcaster_user_name,
+            "viewers": event.viewers,
         })
 
     async def _on_follow(self, data: ChannelFollowEvent):
         logger.info(f"Twitch Event: New Follow from {data.event.user_name}")
-        await self._dispatch_event("follow", {
-            "user_name": data.event.user_name
-        })
+        await self._dispatch_event("follow", self._event_user(data.event))
 
     async def _on_subscribe(self, data: ChannelSubscribeEvent):
+        # Gift recipients also get channel.subscribe; the gift event covers them.
+        if data.event.is_gift:
+            return
         logger.info(f"Twitch Event: New Subscription from {data.event.user_name} (Tier {data.event.tier})")
-        await self._dispatch_event("subscribe", {
-            "user_name": data.event.user_name,
-            "tier": data.event.tier,
-            "is_gift": data.event.is_gift
+        payload = {**self._event_user(data.event), "tier": data.event.tier}
+        user_id = payload["user_id"]
+        resubscribed_at = self._recent_resubscribes.get(user_id)
+        if resubscribed_at is not None and time.monotonic() - resubscribed_at < self.SUBSCRIBE_HOLD_SECONDS:
+            return
+
+        async def deliver():
+            await asyncio.sleep(self.SUBSCRIBE_HOLD_SECONDS)
+            self._pending_subscribes.pop(user_id, None)
+            await self._dispatch_event("subscribe", payload)
+
+        self._pending_subscribes[user_id] = asyncio.create_task(deliver())
+
+    async def _on_resubscribe(self, data):
+        event = data.event
+        pending = self._pending_subscribes.pop(event.user_id, None)
+        if pending is not None:
+            pending.cancel()
+        self._recent_resubscribes[event.user_id] = time.monotonic()
+        logger.info(f"Twitch Event: Resubscription from {event.user_name}")
+        await self._dispatch_event("resubscribe", {
+            **self._event_user(event),
+            "tier": event.tier,
+            "months": event.cumulative_months,
+            "message": getattr(event.message, "text", "") or "",
         })
+
+    async def _on_gift(self, data):
+        event = data.event
+        logger.info(f"Twitch Event: {event.total} gift subscriptions from {event.user_name}")
+        await self._dispatch_event("gift", {**self._event_user(event), "count": event.total, "tier": event.tier})
+
+    async def _on_cheer(self, data):
+        event = data.event
+        logger.info(f"Twitch Event: {event.bits} bits from {event.user_name}")
+        await self._dispatch_event("bits", {
+            **self._event_user(event), "count": event.bits, "message": event.message or "",
+        })
+
+    async def _on_stream_online(self, data):
+        if self.on_stream_online_callback:
+            await self.on_stream_online_callback(data.event.id)
 
     async def _on_chat_ready(self, ready_event: EventData):
         logger.info(f"Twitch Chat Connected.")
@@ -360,6 +450,7 @@ class TwitchClient:
             logger.info("Twitch Chat listener stopped.")
 
     async def stop_eventsub(self):
+        self._cancel_subscription_worker()
         if self.eventsub:
             await self.eventsub.stop()
             self.eventsub = None
