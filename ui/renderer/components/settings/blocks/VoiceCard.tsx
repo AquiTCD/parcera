@@ -118,8 +118,9 @@ export const VoiceCard: React.FC<SectionProps> = ({
             label="話速"
             value={engineValue('speedScale', 1.0)}
             min={0.5}
-            max={2}
-            step={0.05}
+            max={1.5}
+            step={0.025}
+            decimals={3}
             onChange={(v) => updateTTSSettings?.('speedScale', v)}
           />
         </>
