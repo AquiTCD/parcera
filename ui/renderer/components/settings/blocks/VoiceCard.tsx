@@ -217,7 +217,7 @@ export const VoiceCard: React.FC<SectionProps> = ({
         <div className="pt-2 border-t border-border/50">
           <NumberRow
             label="文章の分割文字数"
-            hint="詳細設定。声が途切れる、話し始めが遅いときに調整します（Gemini を使うときの値）。"
+            hint="声が途切れる、話し始めが遅いときに調整します（Gemini を使うときの値）。"
             value={
               settings.llm?.providers?.gemini?.option_split_threshold ??
               defaultSettings?.llm?.providers?.gemini?.option_split_threshold ??

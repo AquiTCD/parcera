@@ -489,7 +489,7 @@ async def start_tts_engine(server: ParceraServer) -> None:
         if not status["ready"]:
             logger.warning(
                 "speech.cpp binary or model is not installed yet; skipping auto-start. "
-                "Install it from Settings -> Character -> speech.cpp."
+                "Install it from Settings -> Setup."
             )
             return
     manager = build_tts_engine_manager(provider, provider_cfg)
@@ -514,7 +514,7 @@ async def start_stt_engine(server: ParceraServer) -> None:
     if not status["ready"]:
         logger.warning(
             f"speech.cpp binary or STT model '{model_spec}' is not installed yet; skipping auto-start. "
-            "Install it from Settings -> Advanced -> STT."
+            "Install it from Settings -> Setup."
         )
         return
     manager = build_stt_engine_manager(provider, provider_cfg)

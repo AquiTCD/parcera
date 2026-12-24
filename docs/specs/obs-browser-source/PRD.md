@@ -6,7 +6,7 @@ OBS の「ブラウザソース（Browser Source）」として Parcera のア�
 
 ## 2. ユーザー体験
 
-- 設定画面の「OBS Browser Source URL」から `file://` URI をコピーするだけで OBS に追加できる
+- 設定画面の「配信」ページの「OBS に入れる URL」から `file://` URI をコピーするだけで OBS に追加できる
 - **OBS を先に起動してから Parcera を起動しても正常に動作する**（`file://` 読み込みのため）
 - Parcera を再起動しても OBS 側での手動更新は不要（WS が自動再接続する）
 - AI アバターの口パクアニメが OBS 上でリアルタイムに動作する
