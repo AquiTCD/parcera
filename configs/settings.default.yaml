@@ -292,6 +292,10 @@ twitch:
     - "StreamElements"
     - "Moobot"
   response_speed: "natural" # "instant" | "fast" | "natural" | "slow"
+  user_cooldown: 60 # seconds between reactions to one user
+  global_cooldown: 10 # seconds between reactions to anyone
+  max_queue_size: 3 # waiting reactions; the oldest is dropped
+  queue_expiry_seconds: 120
   show_comments: true # list comments on screen; reading aloud is set under tts
   comment_background: 0.65 # 0 (clear) to 1
   comment_font_size: 28 # px in the OBS source; names are drawn smaller

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { api } from '../../lib/api';
 import type {
   TwitchOverlayEventKey,
@@ -7,13 +7,13 @@ import type {
 } from '../../../shared/types';
 import type { SectionProps } from '../sections/types';
 import { FieldRow, SliderRow } from '../sections/shared';
+import { ObsNotes, TestButton } from './fields';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
 
 const EVENTS: Array<{ key: TwitchOverlayEventKey; label: string }> = [
   { key: 'follow', label: 'フォロー' },
@@ -46,47 +46,14 @@ const CUSTOM = 'custom';
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
-/** file:// URI of a browser source page, falling back to the HTTP URL. */
-function useSourceUrl(port: number, page: 'obs-events'): string {
-  const [fileUri, setFileUri] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const load = async () => {
-      try {
-        const res = await fetch(buildServerUrl(port, `/config/${page}-html-path`));
-        const data = res.ok ? await res.json() : null;
-        if (active && data?.file_uri) {
-          setFileUri(data.file_uri);
-          return;
-        }
-      } catch {
-        // Server may still be starting up.
-      }
-      if (active) timer = setTimeout(() => void load(), 2000);
-    };
-    void load();
-    return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [port, page]);
-
-  if (!fileUri) return buildServerUrl(port, `/config/${page}.html`);
-  return port === DEFAULT_PORT ? fileUri : `${fileUri}?port=${port}`;
-}
-
 interface Props {
   overlay: TwitchOverlaySettings;
   defaults: TwitchOverlaySettings;
-  port: number;
   onChange: (next: TwitchOverlaySettings) => void;
   setStatus: SectionProps['setStatus'];
 }
 
-export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, port, onChange, setStatus }) => {
-  const eventsUrl = useSourceUrl(port, 'obs-events');
-
+export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, onChange, setStatus }) => {
   const latest = useRef(overlay);
   latest.current = overlay;
 
@@ -101,15 +68,6 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, port, on
       ...current,
       events: { ...current.events, [key]: { ...eventOf(key, current), ...patch } },
     });
-  };
-
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setStatus({ message: 'URLをコピーしました', type: 'success' });
-    } catch {
-      setStatus({ message: 'コピーに失敗しました。URLを手動でコピーしてください。', type: 'error' });
-    }
   };
 
   const test = async (key: string, overrides?: Record<string, unknown>) => {
@@ -132,17 +90,11 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, port, on
         <CardTitle>OBS イベント演出</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <FieldRow label="演出ソース">
-          <div className="flex items-center gap-2">
-            <code className="flex-1 truncate rounded bg-muted px-2 py-1 text-xs font-mono">{eventsUrl}</code>
-            <Button variant="outline" size="sm" onClick={() => copy(eventsUrl)}>演出URLをコピー</Button>
-          </div>
-        </FieldRow>
-        <ul className="list-disc pl-4 text-xs text-muted-foreground space-y-1">
+        <ObsNotes>
           <li>演出ソースは1つだけ作り、各シーンでは「既存を追加」で使い回してください。</li>
           <li>演出はソースいっぱいに出ます。大きさと位置は OBS 側で決めてください。</li>
-          <li>効果音を配信に乗せるには「OBS 経由で音声を制御」を ON にしてください。</li>
-        </ul>
+          <li>効果音を配信に乗せるには、OBS のソース設定で「OBS で音声を制御する」を ON にしてください。</li>
+        </ObsNotes>
 
         <SliderRow
           label="効果音の音量"
@@ -247,9 +199,8 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, port, on
                     </SelectContent>
                   </Select>
                 </FieldRow>
-                <Button
-                  variant="outline"
-                  size="sm"
+                <TestButton
+                  shows
                   onClick={() => test(key, {
                     message: event.message,
                     sound: isCustom ? undefined : sound,
@@ -260,7 +211,7 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, port, on
                   })}
                 >
                   テスト表示
-                </Button>
+                </TestButton>
               </div>
             </details>
           );

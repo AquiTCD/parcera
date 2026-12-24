@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@/lib/api', () => ({
   api: {
     platform: 'darwin',
@@ -94,9 +95,9 @@ describe('Settings Integration Test', () => {
     render(<Settings />);
     await waitFor(() => expect(screen.queryByText(/ローディング/)).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByText('マイク・入力'));
+    fireEvent.click(screen.getByRole('button', { name: 'マイク' }));
     await waitFor(() => {
-      expect(screen.getByText('感度')).toBeInTheDocument();
+      expect(screen.getByText('聞き取り')).toBeInTheDocument();
     });
   });
 

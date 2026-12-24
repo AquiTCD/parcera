@@ -14,7 +14,6 @@ const renderCard = (onChange = vi.fn(), setStatus = vi.fn()) => {
     <TwitchOverlayCard
       overlay={{ events: { follow: { message: 'やあ {name}' } } }}
       defaults={{ events: { follow: { enabled: true, sound: 'bell', transition: 'pop' } } }}
-      port={8676}
       onChange={onChange}
       setStatus={setStatus}
     />,
@@ -36,9 +35,9 @@ describe('TwitchOverlayCard', () => {
     });
   });
 
-  it('offers the event card source, and leaves comments to their own card', async () => {
+  it('leaves URLs to the OBS card and comments to their own card', () => {
     renderCard();
-    expect(screen.getByText('http://127.0.0.1:8676/config/obs-events.html')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /コピー/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'コメント欄をテスト' })).toBeNull();
   });
 

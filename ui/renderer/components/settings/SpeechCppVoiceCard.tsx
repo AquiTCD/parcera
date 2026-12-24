@@ -2,17 +2,7 @@ import React from 'react';
 import { DEFAULT_PORT } from '../../lib/comm';
 import type { ParceraSettings } from '../../../shared/types';
 import { SpeechCppVoicePicker } from './SpeechCppVoicePicker';
-
-const DEFAULT_SPEECH_CPP_ARGS = [
-  'serve',
-  'irodori-tts-v5-pdd4',
-  '--host',
-  '127.0.0.1',
-  '--port',
-  '18080',
-  '--codec-decoder',
-  'w768-48k',
-];
+import { DEFAULT_SPEECH_CPP_ARGS } from './constants';
 
 interface SpeechCppVoiceCardProps {
   settings: ParceraSettings;

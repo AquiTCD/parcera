@@ -32,7 +32,7 @@ class ParceraComponentFactory:
             api_key = gemini_cfg.get("api_key")
             # The client also reads these, so a key kept in .env must reach it.
             if not api_key and not (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
-                logger.warning("Gemini API key is missing. Set it in Settings -> LLM.")
+                logger.warning("Gemini API key is missing. Set it in Settings -> Setup.")
                 # The client refuses to be built without one, which stopped a fresh
                 # install from starting at all. Requests fail until a key is set.
                 api_key = MISSING_API_KEY
@@ -52,7 +52,7 @@ class ParceraComponentFactory:
             openai_cfg = providers.get("openai", {})
             api_key = openai_cfg.get("api_key")
             if not api_key:
-                logger.warning("OpenAI API key is missing. Set it in Settings -> LLM.")
+                logger.warning("OpenAI API key is missing. Set it in Settings -> Setup.")
                 api_key = MISSING_API_KEY
 
             # NOTE: ChatGPTService arguments differ from ChatGPT
@@ -132,7 +132,7 @@ class ParceraComponentFactory:
             google_cfg = providers.get("google", {})
             api_key = google_cfg.get("api_key")
             if not api_key:
-                logger.warning("Google STT API key is missing. Set it in Settings -> STT.")
+                logger.warning("Google STT API key is missing. Set it in Settings -> Setup.")
             return GoogleSpeechRecognizer(
                 google_api_key=api_key,
                 language=google_cfg.get("language", "ja-JP"),
@@ -143,7 +143,7 @@ class ParceraComponentFactory:
             api_key = azure_cfg.get("api_key")
             region = azure_cfg.get("region")
             if not api_key or not region:
-                logger.warning("Azure Speech API key or Region is missing. Set it in Settings -> STT.")
+                logger.warning("Azure Speech API key or Region is missing. Set it in Settings -> Setup.")
             return AzureSpeechRecognizer(
                 azure_api_key=api_key,
                 azure_region=region,
@@ -245,7 +245,7 @@ class ParceraComponentFactory:
             google_cfg = providers.get("google", {})
             api_key = google_cfg.get("api_key")
             if not api_key:
-                 logger.warning("Google TTS API key is missing. Set it in Settings -> TTS.")
+                 logger.warning("Google TTS API key is missing. Set it in Settings -> Setup.")
 
             return GoogleSpeechSynthesizer(
                 google_api_key=api_key,

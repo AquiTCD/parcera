@@ -77,7 +77,7 @@ xattr -cr /Applications/Parcera.app
 ほかのエンジンを使う場合は次のとおりです。
 
 - **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech)**: 別途インストールしてください
-- **Google Cloud TTS**: 詳細設定で API キーを設定します（エンジンのインストールは不要）
+- **Google Cloud TTS**: 「セットアップ」で API キーを設定します（エンジンのインストールは不要）
 
 ### LLM APIキー（いずれか）
 
@@ -95,25 +95,27 @@ xattr -cr /Applications/Parcera.app
 2. メニューバー → **Preferences**（またはキーボードショートカット）を開きます
 3. 以下を設定します：
 
-**キャラクター設定**
-- AI・ユーザーの名前やプロフィール
+**セットアップ**（最初に一度）
+- AI の提供元・API キー・モデル
+- 音声認識と音声合成のエンジン
 
-**マイク・入力**
-- STTプロバイダーの選択
-- マイク感度・応答感度の調整
+**キャラクター / アバター**
+- AI・ユーザーの名前やプロフィール、声、見た目
 
-**詳細設定**
-- LLMプロバイダーとAPIキー
-- TTSプロバイダーとスピーカーID
+**マイク**
+- 使用するマイクと聞き取りの調整
+
+**シチュエーション**（配信や会話のたびに）
+- 追加知識のプリセット、対話モード、反応頻度
 
 ---
 
 ## Twitch 連携
 
-設定画面の「連携」タブから設定できます。
+設定画面の「配信」ページから設定できます。OBS に入れる URL も同じページにまとまっています。
 
 1. [Twitch Developer Console](https://dev.twitch.tv/console) でアプリを登録し、Client ID・Client Secretを取得
-2. OAuth Redirect URL に `http://localhost:8678/twitch/callback` を登録
+2. OAuth Redirect URL に `http://localhost:8678/auth/callback` を登録
 3. アプリの設定画面にClient ID・Secretを入力して認証
 
 設定できる項目：応答速度、クールダウン、ウェイクワード、NGワード、除外ユーザーなど。
@@ -135,7 +137,7 @@ http://localhost:8677/obs.html?type=ai    # AI アバター
 http://localhost:8677/obs.html?type=user  # ユーザーアバター
 ```
 
-ポート番号はアプリの開発者設定から変更できます。
+ポート番号は設定の「セットアップ」から変更できます。
 
 ---
 

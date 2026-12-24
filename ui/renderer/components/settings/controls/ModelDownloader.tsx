@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../../lib/api';
 import type { ModelDownloadProgress } from '../../../../shared/types';
 
@@ -11,22 +11,31 @@ export function useModelDownloader(modelName: string, port: number) {
   const [progressDetail, setProgressDetail] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  // Raised whenever the model or port changes, so that older retries stop.
+  const generation = useRef(0);
+
   const checkCache = useCallback(async () => {
+    const mine = generation.current;
     setModelStatus('checking');
     try {
       const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
       if (!healthRes.ok) throw new Error('Server not ready');
 
       const cached = await api.checkModelCached(modelName, port);
-      setModelStatus(cached ? 'ready' : 'not_cached');
+      if (mine === generation.current) setModelStatus(cached ? 'ready' : 'not_cached');
     } catch (err) {
       console.log('Model Check: Server not ready, retrying...', err);
-      setTimeout(() => checkCache(), 2000);
+      setTimeout(() => {
+        if (mine === generation.current) void checkCache();
+      }, 2000);
     }
   }, [modelName, port]);
 
   useEffect(() => {
     checkCache();
+    return () => {
+      generation.current += 1;
+    };
   }, [checkCache]);
 
   const handleDownload = useCallback(() => {

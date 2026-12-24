@@ -112,7 +112,7 @@ export const SpeechSetupCard: React.FC<SpeechSetupCardProps> = ({ port, retryMs 
   if (!status) {
     return unreachable ? (
       <div className="px-6 py-2 text-xs text-muted-foreground border-b border-border">
-        サーバーの応答を待っています。続く場合は開発者セクションのログを確認してください。
+        サーバーの応答を待っています。続く場合は「ログ」ページを確認してください。
       </div>
     ) : null;
   }

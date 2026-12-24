@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
 import { installSpeechModel, startSpeechEngine } from '../../lib/speechInstall';
+import { confirmAction } from '../../lib/confirmAction';
 import type { ParceraSettings } from '../../../shared/types';
 
 interface SpeechModelStatus {
@@ -34,6 +35,13 @@ interface SpeechCppRuntimeCardProps {
   autoStart?: boolean;
   setStatus?: (status: { message: string; type: '' | 'success' | 'error' }) => void;
   onReady?: () => void;
+  /** Another card is downloading; the server installs one thing at a time. */
+  blocked?: boolean;
+  onInstallingChange?: (installing: boolean) => void;
+  /** The port the server listens on, when it can differ from the one being edited. */
+  port?: number;
+  /** False while the card is mounted but not on screen; turning true rechecks. */
+  active?: boolean;
 }
 
 const DEFAULT_MODEL = 'irodori-tts-v5-pdd4';
@@ -56,14 +64,19 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   autoStart = true,
   setStatus,
   onReady,
+  blocked = false,
+  onInstallingChange,
+  port: serverPort,
+  active = true,
 }) => {
-  const port = settings.app?.port || DEFAULT_PORT;
+  const port = serverPort || settings.app?.port || DEFAULT_PORT;
   const [runtime, setRuntime] = useState<SpeechRuntimeStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -87,8 +100,10 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
       if (!mountedRef.current) return;
       hasLoadedRef.current = true;
       setRuntime(data);
+      setCheckFailed(false);
     } catch (e: any) {
       if (!mountedRef.current) return;
+      setCheckFailed(true);
       setErrorMsg(e?.message || '状態確認に失敗しました');
       if (!hasLoadedRef.current) {
         retryTimerRef.current = setTimeout(() => {
@@ -110,9 +125,25 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
-      abortRef.current?.abort();
     };
   }, [fetchStatus]);
+
+  useEffect(() => {
+    onInstallingChange?.(installing);
+  }, [installing]);
+
+  // Only going away cancels a download; a card that is gone blocks nobody.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      onInstallingChange?.(false);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (active && hasLoadedRef.current && !installing) void fetchStatus();
+  }, [active]);
 
   const handleInstall = async () => {
     abortRef.current?.abort();
@@ -160,6 +191,8 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   };
 
   const handleDeleteModel = async () => {
+    const question = `${model} のモデルを削除しますか？\nもう一度使うにはダウンロードが必要です。`;
+    if (!(await confirmAction(question, { confirmLabel: '削除する' }))) return;
     setErrorMsg(null);
     try {
       const res = await fetch(
@@ -193,6 +226,14 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
           <span className="text-sm font-medium truncate">
             {title}
             {runtime?.ready && runtime.binary_version ? ` (${runtime.binary_version})` : ''}
+          </span>
+          {/* `ready` only says the files are there, not that the engine is running. */}
+          <span
+            className={`shrink-0 text-xs ${
+              runtime?.ready && !checkFailed ? 'text-emerald-500' : 'text-amber-500'
+            }`}
+          >
+            {checkFailed ? '確認できません' : !runtime ? '確認中' : runtime.ready ? '導入済み' : '未導入'}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -238,7 +279,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
             type="button"
             size="sm"
             onClick={() => void handleInstall()}
-            disabled={!runtime.platform_supported || loading}
+            disabled={!runtime.platform_supported || loading || blocked}
           >
             ダウンロード
           </Button>
