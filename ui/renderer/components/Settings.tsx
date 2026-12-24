@@ -74,14 +74,15 @@ export const Settings: React.FC = () => {
       setStatus({ message: 'エラー: 初期値を取得できませんでした', type: 'error' });
       return;
     }
-    setSettings((prev: ParceraSettings | null) => {
-      if (!prev) return prev;
-      const patch = getDefaultsForTab(activeSection, defaultSettings, prev);
-      return patch ? { ...prev, ...patch } : prev;
-    });
+    const reset = settings && getDefaultsForTab(activeSection, defaultSettings, settings);
+    if (!reset) {
+      setStatus({ message: 'エラー: このページは初期値に戻せません', type: 'error' });
+      return;
+    }
+    setSettings(reset);
     setStatus({ message: '初期値をロードしました（保存で確定）', type: 'success' });
     setTimeout(() => setStatus({ message: '', type: '' }), 5000);
-  }, [activeSection, defaultSettings, setSettings]);
+  }, [activeSection, defaultSettings, settings, setSettings]);
 
   const handleSave = useCallback(async () => {
     if (!settings) return;

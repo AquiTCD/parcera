@@ -46,6 +46,7 @@ vi.mock('@/lib/api', () => ({
 
 import { Settings } from '../components/Settings';
 import { api } from '../lib/api';
+import { getDefaultsForTab } from '../components/settings/restoreDefaults';
 
 Element.prototype.scrollIntoView = () => {};
 Element.prototype.hasPointerCapture = () => false;
@@ -109,7 +110,8 @@ const SCENARIOS: Record<string, Json> = {
   gtts: { tts: { provider: 'google', providers: { google: { api_key: 'k-tts' } } } },
 };
 
-export const settingsFor = (scenario: string): Json => merge(merge(DEFAULTS, COMMON), SCENARIOS[scenario]);
+export const settingsFor = (scenario: string): Json =>
+  structuredClone(merge(merge(DEFAULTS, COMMON), SCENARIOS[scenario]));
 
 type Op = 'text' | 'number' | 'toggle' | 'slide' | { pick: RegExp };
 
@@ -325,6 +327,77 @@ export const ROWS: Row[] = [
   { path: 'app.ai_audio_sample_rate', page: D, label: '内部音声サンプリングレート (Hz)', op: { pick: /48,000/ } },
   { path: 'avatars.show_debug', page: D, label: 'デバッグ情報表示', op: 'toggle' },
 ];
+
+const PAGE_IDS: Record<string, string> = {
+  [C]: 'character', [M]: 'mic', [I]: 'integration', [A]: 'advanced', [D]: 'developer',
+};
+
+const CREDENTIALS = [
+  'llm.providers.gemini.api_key', 'llm.providers.openai.api_key',
+  'llm.fallback.providers.gemini.api_key', 'llm.fallback.providers.openai.api_key',
+  'stt.providers.google.api_key', 'stt.providers.azure.api_key',
+  'stt.fallback.providers.google.api_key', 'stt.fallback.providers.azure.api_key',
+  'tts.providers.google.api_key', 'tts.providers.speech_cpp.api_key',
+  'twitch.client_id', 'twitch.client_secret',
+];
+
+/** Settings shown on a page that a reset deliberately leaves alone. */
+const KEPT = (path: string) => CREDENTIALS.includes(path) || path.startsWith('app.windows.');
+
+const put = (obj: Json, path: string, value: unknown) => {
+  const keys = path.split('.');
+  const last = keys.pop()!;
+  keys.reduce((o, k) => (o[k] ??= {}), obj)[last] = value;
+};
+
+const reset = (page: string, current: Json) =>
+  getDefaultsForTab(page, DEFAULTS as never, current as never) as unknown as Json;
+
+describe('section reset', () => {
+  it.each(ROWS.filter((r) => !KEPT(r.path)).map((r) => [`${r.path} (${r.scenario ?? 'base'})`, r] as const))(
+    'restores %s from its own page only',
+    (_, row) => {
+      const current = settingsFor(row.scenario ?? 'base');
+      put(current, row.path, 'changed');
+      for (const page of Object.values(PAGE_IDS)) {
+        const expected = page === PAGE_IDS[row.page] ? at(DEFAULTS, row.path) : 'changed';
+        expect(at(reset(page, current), row.path), page).toEqual(expected);
+      }
+    }
+  );
+
+  it.each(Object.values(PAGE_IDS))('keeps credentials and hidden settings on %s', (page) => {
+    const current = settingsFor('cloud');
+    const kept = [
+      ...CREDENTIALS,
+      'app.windows.ai.visible', 'force_keywords', 'knowledge_presets',
+      'llm.providers.local.adapter_path', 'tts.providers.speech_cpp.args',
+    ];
+    kept.forEach((path) => put(current, path, `mine:${path}`));
+    const after = reset(page, current);
+    kept.forEach((path) => expect(at(after, path), path).toBe(`mine:${path}`));
+  });
+
+  it('deselects the knowledge preset so the default text does not overwrite it', () => {
+    const current = settingsFor('base');
+    current.active_knowledge_preset_id = 'preset-1';
+    expect(reset('character', current).active_knowledge_preset_id).toBe('');
+  });
+
+  it('drops the thinking level and adapter when the reset changes the model', () => {
+    const current = settingsFor('local');
+    put(current, 'llm.providers.local.model', 'other-model');
+    put(current, 'llm.providers.local.adapter_path', '/adapters/a');
+    put(current, 'llm.providers.local.thinking_level', 'high');
+    const local = reset('advanced', current).llm.providers.local;
+    expect(local.adapter_path).toBe('');
+    expect(local.thinking_level).toBeFalsy();
+  });
+
+  it('reports a page it does not know', () => {
+    expect(getDefaultsForTab('nope', DEFAULTS as never, settingsFor('base') as never)).toBeNull();
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
