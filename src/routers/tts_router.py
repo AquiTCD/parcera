@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from core.engine import build_tts_engine_manager, resolve_engine_path
+from core.time_stretch import change_wav_speed_off_loop
 from services.voice_service import (
     cleanup_preview_session,
     commit_voice_preview,
@@ -67,8 +68,6 @@ async def _synthesize_speech_cpp_wav(
         "voice": voice,
         "response_format": "wav",
     }
-    if speed is not None:
-        payload["speed"] = float(speed)
     if codec_decoder:
         payload["codec_decoder"] = codec_decoder
 
@@ -79,7 +78,7 @@ async def _synthesize_speech_cpp_wav(
     async with httpx.AsyncClient(timeout=30.0) as client:
         res = await client.post(f"{api_url}/v1/audio/speech", json=payload, headers=headers)
         res.raise_for_status()
-        return res.content
+    return await change_wav_speed_off_loop(res.content, speed)
 
 logger = logging.getLogger(__name__)
 

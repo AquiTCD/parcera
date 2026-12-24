@@ -21,9 +21,9 @@ llm:
 
   providers:
     gemini:
-      model: "gemini-2.0-flash"
+      model: "gemini-helium"
       api_key: ""      # Google Gemini API Key
-      temperature: 1.0  # Creativity (0.0 - 2.0). Default 1.0 is recommended for Gemini 2.0.
+      temperature: 1.0  # Creativity (0.0 - 2.0). Default 1.0 is recommended.
       persist_history: false
 
     openai:
@@ -48,7 +48,7 @@ llm:
     cooldown_seconds: 10800 # Seconds before retrying primary after fallback (default: 3h)
     providers:
       gemini:
-        model: "gemini-2.0-flash"
+        model: "gemini-helium"
         api_key: ""
         temperature: 1.0
         persist_history: false

@@ -116,10 +116,12 @@ export const VoiceCard: React.FC<SectionProps> = ({
           />
           <SliderRow
             label="話速"
-            value={engineValue('speedScale', 1.0)}
+            // The value is shared with engines that go higher; show what will be played.
+            value={Math.min(engineValue('speedScale', 1.0), 1.5)}
             min={0.5}
-            max={2}
-            step={0.05}
+            max={1.5}
+            step={0.025}
+            decimals={3}
             onChange={(v) => updateTTSSettings?.('speedScale', v)}
           />
         </>

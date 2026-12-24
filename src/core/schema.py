@@ -23,7 +23,7 @@ ThinkingLevel = Annotated[
 
 class GeminiConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
-    model: str = Field(default="gemini-2.0-flash")
+    model: str = Field(default="gemini-helium")
     api_key: str = Field(default="")
     temperature: float = Field(default=1.0)
     thinking_level: ThinkingLevel = Field(default=None)

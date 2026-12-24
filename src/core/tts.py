@@ -6,6 +6,7 @@ import time
 from typing import Optional, Dict, Any
 from aiavatar.sts.tts.base import SpeechSynthesizer
 from aiavatar.sts.tts.voicevox import VoicevoxSpeechSynthesizer
+from core.time_stretch import change_wav_speed_off_loop
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,8 @@ class OpenAICompatibleTTS(SpeechSynthesizer):
             "voice": self.voice,
             "response_format": self.response_format,
         }
-        if self.speed is not None:
+        # WAV is sped up after synthesis (see core.time_stretch); other formats cannot be.
+        if self.speed is not None and self.response_format != "wav":
             payload["speed"] = self.speed
         if self.instructions:
             payload["instructions"] = self.instructions
@@ -181,7 +183,9 @@ class OpenAICompatibleTTS(SpeechSynthesizer):
                     self._last_audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
                     self._last_text = text.strip()
                     self._last_synth_at = time.monotonic()
-                return audio_bytes
+                if self.response_format != "wav":
+                    return audio_bytes
+                return await change_wav_speed_off_loop(audio_bytes, self.speed)
             except (httpx.ConnectError, httpx.LocalProtocolError) as e:
                 if attempt < 2:
                     logger.warning(

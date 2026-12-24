@@ -241,6 +241,32 @@ describe('matching what the app does', () => {
   });
 });
 
+describe('speech.cpp speed', () => {
+  const speedRow = () => screen.getByText('話速').parentElement!.parentElement!;
+
+  it.each([
+    ['キャラクター', { tts: { provider: 'speech_cpp', settings: { speedScale: 1.125 }, providers: { speech_cpp: { voice: 'v-one' } } } }],
+    ['配信', { twitch: { tts: { speed: 1.125 } } }],
+  ])('on %s stays within what can be time-stretched, in fine steps', async (page, saved) => {
+    await open(page, base(saved));
+    expect(speedRow()).toHaveTextContent('1.125');
+    const slider = within(speedRow()).getByRole('slider');
+    expect(slider).toHaveAttribute('aria-valuemax', '1.5');
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(speedRow()).toHaveTextContent('1.150');
+  });
+});
+
+describe('a speed saved above the speech.cpp range', () => {
+  it.each([
+    ['キャラクター', { tts: { provider: 'speech_cpp', settings: { speedScale: 1.8 }, providers: { speech_cpp: { voice: 'v-one' } } } }],
+    ['配信', { twitch: { tts: { speed: 2 } } }],
+  ])('shows on %s the speed that will be played', async (page, saved) => {
+    await open(page, base(saved));
+    expect(screen.getByText('話速').parentElement!.parentElement!).toHaveTextContent('1.500');
+  });
+});
+
 describe('finding the way', () => {
   it('jumps to a part of the stream page', async () => {
     await open('配信');

@@ -46,9 +46,13 @@ from services.training_service import TrainingService
 
 from core.interaction import InteractionController
 from core.mic_analyzer import MicAnalyzer
-from core.playback_coordinator import AI_TURN_TIMEOUT_SEC, PlaybackCoordinator
+from core.playback_coordinator import (
+    AI_TURN_TIMEOUT_SEC,
+    PlaybackCoordinator,
+    calculate_wav_duration_seconds,
+)
 from core.constants import TWITCH_SESSION_ID, DEFAULT_UVICORN_PORT, DEFAULT_UVICORN_HOST
-from core.logsetup import current_uid, flush_logs, register_env_secrets, setup_logging
+from core.logsetup import current_uid, flush_logs, log_event, register_env_secrets, setup_logging
 from core.ignore import IgnoreReason, log_ignored
 
 # Before the server below is built, so its startup is logged.
@@ -394,6 +398,7 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
         return
     # From here until the reply has played, the microphone is closed.
     server.mic_turn_deadline = time.monotonic() + MIC_TURN_LIMIT_SEC
+    started = time.monotonic()
     try:
         if muted():
             log_ignored(IgnoreReason.MUTED)
@@ -407,6 +412,7 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
             return
 
         text = result.text
+        recognized = time.monotonic()
         logger.info(f"MicAnalyzer STT recognized: '{text}'")
 
         # Use the standard AI session so thinking/response signals reach the UI
@@ -429,6 +435,8 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
 
             # Invoke STS pipeline (LLM → TTS) and collect chunks before playback slot
             chunks = []
+            audio_ready = []  # (time, wav) per spoken sentence
+            first_sent = None
             try:
                 async with asyncio.timeout(AI_TURN_TIMEOUT_SEC):
                     async for r in server.aiavatar_server.sts.invoke(
@@ -436,12 +444,16 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
                     ):
                         chunks.append(r)
                         if r.audio_data:
+                            audio_ready.append((time.monotonic(), r.audio_data))
                             coord.add_audio_duration(ticket, r.audio_data)
             except TimeoutError:
                 await server._broadcast_json(
                     {"type": "error", "session_id": session_id, "utterance_id": utterance_id}
                 )
                 raise
+            all_ready = time.monotonic()
+            # Read now: a turn started while this one waits or plays resets the flag.
+            llm_model = _answering_model(server.llm)
 
             if not await coord.wait_turn(ticket):
                 return
@@ -456,8 +468,20 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
                 if r.audio_data:
                     msg["audio_data"] = base64.b64encode(r.audio_data).decode()
                 await server._broadcast_json(msg)
+                if r.audio_data:
+                    first_sent = first_sent or time.monotonic()
                 if r.type == "final":
                     await server.controller.on_response(_STSResponseAdapter(session_id), r)
+
+            if first_sent is not None:
+                try:
+                    _log_turn_timing(
+                        server, started, recognized, audio_ready, all_ready, first_sent,
+                        ticket.active_at, llm_model,
+                    )
+                except Exception:
+                    # A measurement must not cut the turn short.
+                    logger.warning("Reply timing could not be logged.", exc_info=True)
 
             if ack_ids:
                 await coord.wait_playback_done(ticket)
@@ -467,6 +491,67 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
         logger.error(f"MicAnalyzer STT error: {e!r}", exc_info=True)
     finally:
         server.mic_turn_deadline = 0.0
+
+
+def _streaming_gaps(audio_ready: list, turn_granted: float) -> tuple:
+    """(total, longest) silence between sentences had each been sent once ready."""
+    total = longest = 0.0
+    end = None
+    for ready, wav in audio_ready:
+        length = calculate_wav_duration_seconds(wav, default_sec=-1.0)
+        if length < 0:
+            return None, None
+        start = max(ready, turn_granted)
+        if end is not None:
+            gap = max(0.0, start - end)
+            total += gap
+            longest = max(longest, gap)
+            start = max(start, end)
+        end = start + length
+    return total, longest
+
+
+def _answering_model(llm) -> str:
+    """The wrapper passes attributes through to the primary, even when the fallback answered."""
+    if getattr(llm, "_active_turn_is_secondary", False) is True:
+        llm = llm.secondary
+    return str(getattr(llm, "model", ""))
+
+
+def _log_turn_timing(
+    server, started: float, recognized: float, audio_ready: list, all_ready: float,
+    first_sent: float, turn_granted: float, llm_model: str,
+) -> None:
+    """One line per spoken reply, in seconds from the VAD flush of the utterance.
+
+    `streaming_gain_sec` is how much sooner the first audio could have gone out had
+    it been sent as soon as it was ready, and the gaps are the silence that would
+    have caused. Time behind comment read-aloud is excluded from both.
+    """
+    first_ready = audio_ready[0][0]
+    gain = max(0.0, first_sent - max(first_ready, turn_granted))
+    gap_total, gap_max = _streaming_gaps(audio_ready, turn_granted)
+    data = {
+        "stt_sec": recognized - started,
+        "first_audio_ready_sec": first_ready - started,
+        "all_audio_ready_sec": all_ready - started,
+        "first_audio_sent_sec": first_sent - started,
+        "streaming_gain_sec": gain,
+    }
+    log_event(
+        logging.getLogger("parcera.timing"),
+        "trace",
+        f"Reply timing: first audio ready {data['first_audio_ready_sec']:.2f}s, "
+        f"sent {data['first_audio_sent_sec']:.2f}s, streaming would gain {gain:.2f}s"
+        + ("" if gap_total is None else f" with {gap_total:.2f}s of gaps (longest {gap_max:.2f}s)"),
+        visible=False,
+        **{key: round(value, 3) for key, value in data.items()},
+        streaming_gap_total_sec=None if gap_total is None else round(gap_total, 3),
+        streaming_gap_max_sec=None if gap_max is None else round(gap_max, 3),
+        audio_chunks=len(audio_ready),
+        llm_model=llm_model,
+        tts=type(server.tts).__name__,
+    )
 
 
 def mic_is_blocked(server: ParceraServer) -> bool:
