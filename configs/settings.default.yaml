@@ -23,7 +23,7 @@ llm:
     gemini:
       model: "gemini-helium"
       api_key: ""      # Google Gemini API Key
-      temperature: 1.0  # Creativity (0.0 - 2.0). Default 1.0 is recommended for Gemini 2.0.
+      temperature: 1.0  # Creativity (0.0 - 2.0). Default 1.0 is recommended.
       persist_history: false
 
     openai:

@@ -257,6 +257,16 @@ describe('speech.cpp speed', () => {
   });
 });
 
+describe('a speed saved above the speech.cpp range', () => {
+  it.each([
+    ['キャラクター', { tts: { provider: 'speech_cpp', settings: { speedScale: 1.8 }, providers: { speech_cpp: { voice: 'v-one' } } } }],
+    ['配信', { twitch: { tts: { speed: 2 } } }],
+  ])('shows on %s the speed that will be played', async (page, saved) => {
+    await open(page, base(saved));
+    expect(screen.getByText('話速').parentElement!.parentElement!).toHaveTextContent('1.500');
+  });
+});
+
 describe('finding the way', () => {
   it('jumps to a part of the stream page', async () => {
     await open('配信');
