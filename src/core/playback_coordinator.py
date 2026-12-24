@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import io
 import logging
+import time
 from typing import Deque, Iterable, Literal, Optional, Set
 import uuid
 import wave
@@ -51,6 +52,7 @@ class PlaybackTicket:
     playback_started: bool = False
     total_audio_duration: float = 0.0
     active: bool = False
+    active_at: float = 0.0  # time.monotonic() when this slot reached the front
     cancelled: bool = False
     finished: bool = False
     dropped: bool = False  # pushed out of a full queue
@@ -99,6 +101,7 @@ class PlaybackCoordinator:
             head = self._queue[0]
             if not head.active:
                 head.active = True
+                head.active_at = time.monotonic()
                 head.ready_event.set()
 
     def reserve(
