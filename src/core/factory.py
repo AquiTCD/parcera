@@ -40,7 +40,7 @@ class ParceraComponentFactory:
             return FixedGeminiService(
                 gemini_api_key=api_key,
                 context_manager=context_manager,
-                model=gemini_cfg.get("model", "gemini-2.0-flash"),
+                model=gemini_cfg.get("model", "gemini-helium"),
                 temperature=float(gemini_cfg.get("temperature", 1.0)),
                 thinking_level=gemini_cfg.get("thinking_level") or None,
                 option_split_threshold=int(gemini_cfg.get("option_split_threshold", 50)),
