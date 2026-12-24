@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@/lib/api', () => ({
   api: {
     platform: 'darwin',
@@ -42,6 +43,7 @@ vi.mock('@/lib/api', () => ({
 
 import { Settings } from '../components/Settings';
 import { api } from '../lib/api';
+import { fetchMock } from './settingsMocks';
 
 Object.defineProperty(global.navigator, 'mediaDevices', {
   value: {
@@ -52,10 +54,7 @@ Object.defineProperty(global.navigator, 'mediaDevices', {
   configurable: true,
 });
 
-global.fetch = vi.fn().mockResolvedValue({
-  ok: true,
-  json: async () => [],
-} as any);
+global.fetch = fetchMock as any;
 
 const dummySettings = {
   verbose: false,
@@ -106,73 +105,37 @@ describe('Settings (new sidebar layout)', () => {
     });
   });
 
-  it('renders sidebar navigation items', async () => {
+  const PAGES = [
+    ['シチュエーション', '会話のしかた'],
+    ['キャラクター', '性格・プロフィール'],
+    ['アバター', 'ウィンドウ'],
+    ['マイク', '聞き取り'],
+    ['配信', 'OBS に入れる URL'],
+    ['セットアップ', '頭脳（AI モデル）'],
+    ['ログ', 'ログビューア'],
+  ];
+
+  const loaded = async () => {
     render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-    expect(screen.getByText('キャラクター')).toBeInTheDocument();
-    expect(screen.getByText('マイク・入力')).toBeInTheDocument();
-    expect(screen.getByText('連携')).toBeInTheDocument();
-    expect(screen.getByText('詳細設定')).toBeInTheDocument();
-    expect(screen.getByText('開発者')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/ローディング/)).not.toBeInTheDocument());
+  };
+
+  it('lists the seven pages in order, without a separator label', async () => {
+    await loaded();
+    const items = within(screen.getByRole('navigation')).getAllByRole('button');
+    expect(items.map((b) => b.textContent)).toEqual(PAGES.map(([name]) => name));
+    expect(screen.queryByText('高度な設定')).toBeNull();
   });
 
-  it('renders the 高度な設定 separator label', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-    expect(screen.getByText('高度な設定')).toBeInTheDocument();
+  it('opens on シチュエーション', async () => {
+    await loaded();
+    expect(screen.getByText('会話のしかた')).toBeInTheDocument();
   });
 
-  it('shows キャラクター content by default', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-    await waitFor(() => {
-      expect(screen.getByText('性格・プロフィール')).toBeInTheDocument();
-    });
-  });
-
-  it('switches to マイク・入力 when nav item clicked', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-
-    const micNav = screen.getByText('マイク・入力');
-    fireEvent.click(micNav);
-
-    await waitFor(() => {
-      expect(screen.getByText('感度')).toBeInTheDocument();
-    });
-  });
-
-  it('switches to 連携 section when clicked', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-
-    fireEvent.click(screen.getByText('連携'));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Twitch連携を有効/)).toBeInTheDocument();
-    });
-  });
-
-  it('switches to 詳細設定 when clicked', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-
-    fireEvent.click(screen.getByText('詳細設定'));
-
-    await waitFor(() => {
-      expect(screen.getByText('AIモデル・プロバイダー')).toBeInTheDocument();
-    });
-  });
-
-  it('switches to 開発者 when clicked', async () => {
-    render(<Settings />);
-    await waitFor(() => screen.queryByText(/ローディング/) === null);
-
-    fireEvent.click(screen.getByText('開発者'));
-
-    await waitFor(() => {
-      expect(screen.getByText('ログビューア')).toBeInTheDocument();
-    });
+  it.each(PAGES)('shows its content on %s', async (name, heading) => {
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(await screen.findByText(heading)).toBeInTheDocument();
   });
 
   it('shows 保存する and 閉じる buttons', async () => {

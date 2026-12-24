@@ -34,6 +34,9 @@ interface SpeechCppRuntimeCardProps {
   autoStart?: boolean;
   setStatus?: (status: { message: string; type: '' | 'success' | 'error' }) => void;
   onReady?: () => void;
+  /** Another card is downloading; the server installs one thing at a time. */
+  blocked?: boolean;
+  onInstallingChange?: (installing: boolean) => void;
 }
 
 const DEFAULT_MODEL = 'irodori-tts-v5-pdd4';
@@ -56,6 +59,8 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   autoStart = true,
   setStatus,
   onReady,
+  blocked = false,
+  onInstallingChange,
 }) => {
   const port = settings.app?.port || DEFAULT_PORT;
   const [runtime, setRuntime] = useState<SpeechRuntimeStatus | null>(null);
@@ -113,6 +118,10 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
       abortRef.current?.abort();
     };
   }, [fetchStatus]);
+
+  useEffect(() => {
+    onInstallingChange?.(installing);
+  }, [installing]);
 
   const handleInstall = async () => {
     abortRef.current?.abort();
@@ -238,7 +247,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
             type="button"
             size="sm"
             onClick={() => void handleInstall()}
-            disabled={!runtime.platform_supported || loading}
+            disabled={!runtime.platform_supported || loading || blocked}
           >
             ダウンロード
           </Button>

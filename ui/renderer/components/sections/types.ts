@@ -1,7 +1,11 @@
 import type { ParceraSettings } from '../../../shared/types';
 import React from 'react';
 
+export type PageId = 'situation' | 'character' | 'avatar' | 'mic' | 'stream' | 'setup' | 'logs';
+
 export interface SectionProps {
+  /** Takes the user to another page of the settings screen. */
+  onNavigate?: (page: PageId) => void;
   settings: ParceraSettings;
   defaultSettings?: ParceraSettings;
   updateRoot: (key: keyof ParceraSettings, value: unknown) => void;

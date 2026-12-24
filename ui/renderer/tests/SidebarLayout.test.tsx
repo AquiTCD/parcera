@@ -23,9 +23,10 @@ describe('SidebarNav', () => {
     expect(screen.getByText('開発者')).toBeInTheDocument();
   });
 
-  it('shows separator before advanced items', () => {
-    render(<SidebarNav items={navItems} activeId="character" onSelect={vi.fn()} />);
-    expect(screen.getByText('高度な設定')).toBeInTheDocument();
+  it('separates advanced items with a line that has no label', () => {
+    const { container } = render(<SidebarNav items={navItems} activeId="character" onSelect={vi.fn()} />);
+    expect(container.querySelector('[data-orientation="horizontal"]')).not.toBeNull();
+    expect(screen.queryByText('高度な設定')).toBeNull();
   });
 
   it('marks the active item', () => {

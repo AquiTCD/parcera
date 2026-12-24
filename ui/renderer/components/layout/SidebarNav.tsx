@@ -38,11 +38,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ items, activeId, onSelec
 
       {advancedItems.length > 0 && (
         <>
-          <div className="flex items-center gap-2 my-2 px-1">
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground/60 shrink-0 select-none">高度な設定</span>
-            <Separator className="flex-1" />
-          </div>
+          <Separator className="my-2" />
           {advancedItems.map((item) => (
             <button
               key={item.id}

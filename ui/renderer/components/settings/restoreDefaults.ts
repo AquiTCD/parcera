@@ -1,4 +1,5 @@
 import type { ParceraSettings } from '../../../shared/types';
+import type { PageId } from '../sections/types';
 
 /**
  * What "reset this section" restores, per page: exactly the settings the page shows.
@@ -6,14 +7,17 @@ import type { ParceraSettings } from '../../../shared/types';
  * A path names a value or a whole subtree. `llm.providers.@.x` means the field of
  * the LLM provider in use. Credentials survive every reset, also inside subtrees.
  */
-const PAGE_PATHS: Record<string, string[]> = {
+const PAGE_PATHS: Record<PageId, string[]> = {
+  situation: ['knowledge', 'user_profile.mode', 'response_sensitivity'],
   character: [
     'ai_profile',
-    'user_profile',
-    'knowledge',
-    'response_sensitivity',
+    'user_profile.name',
+    'user_profile.calling',
+    'user_profile.gender',
     'llm.providers.@.temperature',
-    'tts.provider',
+    'llm.providers.@.thinking_level',
+    'llm.providers.@.persist_history',
+    'llm.providers.gemini.option_split_threshold',
     'tts.settings',
     'tts.providers.speech_cpp.voice',
     'tts.providers.speech_cpp.voice_caption',
@@ -25,6 +29,8 @@ const PAGE_PATHS: Record<string, string[]> = {
     'tts.providers.voicevox.style_id',
     'tts.providers.aivisspeech.speaker_id',
     'tts.providers.aivisspeech.style_id',
+  ],
+  avatar: [
     'avatars.ai',
     'avatars.user',
     'avatars.breathe_scale',
@@ -35,38 +41,31 @@ const PAGE_PATHS: Record<string, string[]> = {
     'app.mic_device_id',
     'vad.start_muted',
     'vad.engine',
-    'vad.shadow_silero',
     'vad.volume_db_threshold',
     'vad.silence_duration_threshold',
     'vad.max_duration',
     'merge_request_threshold',
     'stt.ignore_sentences',
+    'stt.providers.speech_cpp.keywords',
+    'stt.providers.speech_cpp.transcript_mode',
   ],
-  integration: ['twitch'],
-  advanced: [
+  stream: ['twitch'],
+  setup: [
     'llm.provider',
     'llm.providers.@.model',
-    'llm.providers.@.thinking_level',
-    'llm.providers.@.option_split_threshold',
-    'llm.providers.@.persist_history',
     'llm.providers.@.max_tokens',
     'llm.fallback',
     'stt.provider',
-    'stt.providers.speech_cpp.keywords',
-    'stt.providers.speech_cpp.transcript_mode',
     'stt.fallback',
+    'tts.provider',
     'tts.providers.voicevox.api_url',
     'tts.providers.voicevox.engine_path',
     'tts.providers.aivisspeech.api_url',
     'tts.providers.aivisspeech.engine_path',
-  ],
-  developer: [
-    'profile_mode',
-    'log_retention_days',
     'app.port',
     'app.ai_audio_sample_rate',
-    'avatars.show_debug',
   ],
+  logs: ['profile_mode', 'log_retention_days', 'avatars.show_debug', 'vad.shadow_silero'],
 };
 
 const CREDENTIAL_KEYS = ['api_key', 'client_id', 'client_secret'];
@@ -114,7 +113,7 @@ export function getDefaultsForTab(
   defaults: ParceraSettings,
   current: ParceraSettings
 ): ParceraSettings | null {
-  const paths = PAGE_PATHS[page];
+  const paths = PAGE_PATHS[page as PageId];
   if (!paths) return null;
 
   const provider = current.llm?.provider || 'gemini';
@@ -134,7 +133,7 @@ export function getDefaultsForTab(
     }
   }
 
-  if (page === 'character') next = write(next, ['active_knowledge_preset_id'], '');
+  if (page === 'situation') next = write(next, ['active_knowledge_preset_id'], '');
 
   return next as unknown as ParceraSettings;
 }

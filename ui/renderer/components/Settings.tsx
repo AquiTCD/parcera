@@ -6,23 +6,34 @@ import { useSettingsState } from '../lib/hooks/useSettingsState';
 import { replaceRemovedProviders } from '../lib/legacyProviders';
 import { SidebarLayout } from './layout/SidebarLayout';
 import { SidebarNav, type NavItem } from './layout/SidebarNav';
-import { CharacterSection } from './sections/CharacterSection';
-import { MicInputSection } from './sections/MicInputSection';
-import { IntegrationSection } from './sections/IntegrationSection';
-import { AdvancedSection } from './sections/AdvancedSection';
-import { DeveloperSection } from './sections/DeveloperSection';
+import type { PageId, SectionProps } from './sections/types';
+import { SituationPage } from './pages/SituationPage';
+import { CharacterPage } from './pages/CharacterPage';
+import { AvatarPage } from './pages/AvatarPage';
+import { MicPage } from './pages/MicPage';
+import { StreamPage } from './pages/StreamPage';
+import { SetupPage } from './pages/SetupPage';
+import { LogsPage } from './pages/LogsPage';
 import { Button } from './ui/button';
 import { getDefaultsForTab } from './settings/restoreDefaults';
 import { SpeechSetupCard } from './settings/SpeechSetupCard';
 import { DEFAULT_PORT } from '../lib/comm';
 
-const NAV_ITEMS: NavItem[] = [
-  { id: 'character', label: 'キャラクター' },
-  { id: 'mic', label: 'マイク・入力' },
-  { id: 'integration', label: '連携' },
-  { id: 'advanced', label: '詳細設定', advanced: true },
-  { id: 'developer', label: '開発者', advanced: true },
-];
+const PAGES: Record<PageId, { label: string; Page: React.FC<SectionProps>; secondary?: boolean }> = {
+  situation: { label: 'シチュエーション', Page: SituationPage },
+  character: { label: 'キャラクター', Page: CharacterPage },
+  avatar: { label: 'アバター', Page: AvatarPage },
+  mic: { label: 'マイク', Page: MicPage },
+  stream: { label: '配信', Page: StreamPage },
+  setup: { label: 'セットアップ', Page: SetupPage, secondary: true },
+  logs: { label: 'ログ', Page: LogsPage, secondary: true },
+};
+
+const NAV_ITEMS: NavItem[] = (Object.keys(PAGES) as PageId[]).map((id) => ({
+  id,
+  label: PAGES[id].label,
+  advanced: PAGES[id].secondary,
+}));
 
 export const Settings: React.FC = () => {
   const {
@@ -40,7 +51,13 @@ export const Settings: React.FC = () => {
     message: '',
     type: '',
   });
-  const [activeSection, setActiveSection] = useState('character');
+  const [activeSection, setActiveSection] = useState<PageId>('situation');
+  // Setup stays mounted once opened: unmounting it would cancel a download.
+  const [setupOpened, setSetupOpened] = useState(false);
+  const navigate = useCallback((page: PageId) => {
+    if (page === 'setup') setSetupOpened(true);
+    setActiveSection(page);
+  }, []);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -139,24 +156,10 @@ export const Settings: React.FC = () => {
     updateTwitchTTSSettings,
     setStatus,
     handleSelectDir,
+    onNavigate: navigate,
   };
 
-  const renderSection = () => {
-    switch (activeSection) {
-      case 'character':
-        return <CharacterSection {...sectionProps} />;
-      case 'mic':
-        return <MicInputSection {...sectionProps} />;
-      case 'integration':
-        return <IntegrationSection {...sectionProps} />;
-      case 'advanced':
-        return <AdvancedSection {...sectionProps} />;
-      case 'developer':
-        return <DeveloperSection {...sectionProps} />;
-      default:
-        return <CharacterSection {...sectionProps} />;
-    }
-  };
+  const ActivePage = PAGES[activeSection].Page;
 
   return (
     <div className="flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
@@ -169,11 +172,16 @@ export const Settings: React.FC = () => {
             <SidebarNav
               items={NAV_ITEMS}
               activeId={activeSection}
-              onSelect={setActiveSection}
+              onSelect={(id) => navigate(id as PageId)}
             />
           }
         >
-          {renderSection()}
+          {activeSection !== 'setup' && <ActivePage {...sectionProps} />}
+          {setupOpened && (
+            <div hidden={activeSection !== 'setup'}>
+              <SetupPage {...sectionProps} />
+            </div>
+          )}
         </SidebarLayout>
       </div>
 

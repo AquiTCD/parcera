@@ -5,13 +5,7 @@ import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useLLMModels } from '../../hooks/useLLMModels';
-
-const LOCAL_MODEL_PRESETS = [
-  { label: 'Gemma 4 4B (MLX)', value: 'mlx-community/gemma-4-e4b-it-4bit' },
-  { label: 'Gemma 2 9B (MLX)', value: 'mlx-community/gemma-2-9b-it-4bit' },
-  { label: 'Qwen3.5 9B (MLX)', value: 'mlx-community/Qwen3.5-9B-MLX-4bit' },
-  { label: 'Qwen3.5 4B (MLX) - 軽量', value: 'mlx-community/Qwen3.5-4B-MLX-4bit' },
-] as const;
+import { LOCAL_MODEL_PRESETS } from './constants';
 
 interface LLMFallbackSettingsProps {
   settings: ParceraSettings;
