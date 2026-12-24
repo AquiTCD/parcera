@@ -111,6 +111,36 @@ def test_silence_is_unknown_when_a_length_cannot_be_read():
 
 
 @pytest.mark.asyncio
+async def test_a_turn_answered_by_the_fallback_names_its_model(caplog):
+    import run_server
+
+    caplog.set_level(logging.INFO)
+    server = make_server()
+    server.llm._active_turn_is_secondary = True
+    server.llm.secondary.model = "fallback-model"
+    server.aiavatar_server.sts.invoke = two_sentences()
+
+    await run_server.handle_mic_audio(server, b"audio")
+
+    assert timing(caplog)[0]["llm_model"] == "fallback-model"
+
+
+@pytest.mark.asyncio
+async def test_a_failing_timing_line_does_not_break_the_turn(caplog, monkeypatch):
+    import run_server
+
+    monkeypatch.setattr(run_server, "_log_turn_timing", MagicMock(side_effect=RuntimeError("boom")))
+    server = make_server()
+    server.aiavatar_server.sts.invoke = two_sentences()
+    server.get_ai_playback_clients.return_value = [("parcera-session", None)]
+    server.playback_coordinator.wait_playback_done = AsyncMock()
+
+    await run_server.handle_mic_audio(server, b"audio")
+
+    server.playback_coordinator.wait_playback_done.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_a_reply_without_audio_logs_no_timing(caplog):
     import run_server
 

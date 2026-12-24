@@ -472,9 +472,13 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
                     await server.controller.on_response(_STSResponseAdapter(session_id), r)
 
             if first_sent is not None:
-                _log_turn_timing(
-                    server, started, recognized, audio_ready, all_ready, first_sent, ticket.active_at
-                )
+                try:
+                    _log_turn_timing(
+                        server, started, recognized, audio_ready, all_ready, first_sent, ticket.active_at
+                    )
+                except Exception:
+                    # A measurement must not cut the turn short.
+                    logger.warning("Reply timing could not be logged.", exc_info=True)
 
             if ack_ids:
                 await coord.wait_playback_done(ticket)
@@ -514,6 +518,10 @@ def _log_turn_timing(
     it been sent as soon as it was ready, and the gaps are the silence that would
     have caused. Time behind comment read-aloud is excluded from both.
     """
+    # The wrapper passes attributes through to the primary, even when the fallback answered.
+    llm = server.llm
+    if getattr(llm, "_active_turn_is_secondary", False) is True:
+        llm = llm.secondary
     first_ready = audio_ready[0][0]
     gain = max(0.0, first_sent - max(first_ready, turn_granted))
     gap_total, gap_max = _streaming_gaps(audio_ready, turn_granted)
@@ -535,7 +543,7 @@ def _log_turn_timing(
         streaming_gap_total_sec=None if gap_total is None else round(gap_total, 3),
         streaming_gap_max_sec=None if gap_max is None else round(gap_max, 3),
         audio_chunks=len(audio_ready),
-        llm_model=str(getattr(server.llm, "model", "")),
+        llm_model=str(getattr(llm, "model", "")),
         tts=type(server.tts).__name__,
     )
 
