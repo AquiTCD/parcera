@@ -26,6 +26,7 @@ vi.mock('../lib/comm', () => ({
 }));
 
 vi.mock('@/lib/api', () => ({
+  isObs: false,
   api: {
     platform: 'darwin',
     getSettings: vi.fn(),

@@ -123,13 +123,13 @@ describe('tauriBridge', () => {
     it('saveWindowBounds invokes save_window_bounds with type', async () => {
       mockInvoke.mockResolvedValue({ success: true });
       await api.saveWindowBounds('ai');
-      expect(mockInvoke).toHaveBeenCalledWith('save_window_bounds', { window_type: 'ai' });
+      expect(mockInvoke).toHaveBeenCalledWith('save_window_bounds', { windowType: 'ai' });
     });
 
     it('getAvatarWindowBounds invokes get_avatar_window_bounds with type', async () => {
       mockInvoke.mockResolvedValue({ x: 0, y: 0, width: 400, height: 400 });
       await api.getAvatarWindowBounds('user');
-      expect(mockInvoke).toHaveBeenCalledWith('get_avatar_window_bounds', { window_type: 'user' });
+      expect(mockInvoke).toHaveBeenCalledWith('get_avatar_window_bounds', { windowType: 'user' });
     });
   });
 
