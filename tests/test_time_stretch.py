@@ -42,7 +42,7 @@ def peak_freq(x):
 @pytest.mark.parametrize("rate", [0.5, 0.8, 1.3, 1.5])
 def test_length_follows_the_rate_and_pitch_does_not(rate):
     out = time_stretch(tone(2.0), SR, rate)
-    assert abs(len(out) / SR - 2.0 / rate) < 0.01
+    assert abs(len(out) / SR - 2.0 / rate) <= 0.01  # the end may land 10 ms off
     assert abs(peak_freq(out) - 220.0) < 2.0
     assert out.dtype == np.int16
 
@@ -83,6 +83,31 @@ def test_a_consonant_length_sound_near_the_end_survives(rate, burst_ms):
             x[end - len(burst):end] = burst
             out = time_stretch(x, SR, rate).astype(float)
             assert np.abs(out).max() > 4000, (before_ms, extra)
+
+
+def voice(samples, pitch):
+    t = np.arange(samples) / SR
+    return sum(4000 / k * np.sin(2 * np.pi * pitch * k * t) for k in (1, 2, 3)).astype(np.int16)
+
+
+@pytest.mark.parametrize("rate", [0.8, 1.2, 1.5])
+@pytest.mark.parametrize("pitch", [120, 180, 250])
+def test_a_vowel_does_not_dip_where_the_copied_end_joins(rate, pitch):
+    period = SR // pitch
+    for extra in range(0, 1500, 97):
+        out = time_stretch(voice(SR + extra, pitch), SR, rate).astype(float)
+        level = lambda at: np.sqrt(np.mean(out[at:at + period] ** 2))
+        usual = np.median([level(at) for at in range(SR // 10, len(out) - SR // 5, period)])
+        join = range(len(out) - SR // 10, len(out) - SR // 20, period // 8)
+
+        assert min(level(at) for at in join) > 0.8 * usual, extra
+
+
+def test_a_clip_too_short_to_stretch_evenly_is_left_alone():
+    short = voice(SR // 5, 180)  # 200 ms: the rest would have to run at more than twice the speed
+
+    assert time_stretch(short, SR, 1.5) is short
+    assert len(time_stretch(voice(SR // 2, 180), SR, 1.5)) < SR // 2
 
 
 def test_an_odd_number_of_bytes_is_not_turned_into_silence():
