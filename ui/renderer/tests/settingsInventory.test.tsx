@@ -144,8 +144,10 @@ describe('section reset', () => {
     const current = settingsFor('cloud');
     put(current, 'llm.providers.gemini.option_split_threshold', 123);
     put(current, 'llm.providers.openai.max_tokens', 456);
+    put(current, 'llm.providers.local.max_tokens', 400);
     expect(reset('character', current).llm.providers.gemini.option_split_threshold).toBe(123);
     expect(reset('setup', current).llm.providers.openai.max_tokens).toBe(456);
+    expect(reset('setup', current).llm.providers.local.max_tokens).toBe(400);
   });
 
   it('reports a page it does not know', () => {

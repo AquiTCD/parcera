@@ -124,8 +124,9 @@ export function getDefaultsForTab(
 
   let next = current as unknown as Tree;
   for (const path of paths) {
-    // Only Gemini shows the split threshold.
-    if (path.startsWith('llm.providers.gemini.') && provider !== 'gemini') continue;
+    // A field of one named provider is on screen only while that provider is in use.
+    const named = /^llm\.providers\.(gemini|local)\./.exec(path)?.[1];
+    if (named && named !== provider) continue;
     for (const name of providers) {
       const keys = path.replace('@', name).split('.');
       const restored = keepCredentials(read(current, keys), structuredClone(read(defaults, keys)));

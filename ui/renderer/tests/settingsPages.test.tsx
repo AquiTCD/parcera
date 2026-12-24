@@ -324,6 +324,22 @@ describe('セットアップ', () => {
     });
   });
 
+  it('keeps talking to the running server while the port is being changed', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue(base() as never);
+    vi.mocked(api.getDefaultSettings).mockResolvedValue(DEFAULTS as never);
+    render(<Settings />);
+    await waitFor(() => expect(screen.queryByText(/ローディング/)).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'セットアップ' }));
+    await screen.findByText('speech.cpp STT ランタイム');
+    fetchMock.mockClear();
+
+    fireEvent.change(screen.getByLabelText(/WebSocketポート番号/), { target: { value: '9999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ログ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'セットアップ' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes(':9999/speech'))).toEqual([]);
+  });
+
   it('rechecks what is installed when the page is opened again', async () => {
     vi.mocked(api.getSettings).mockResolvedValue(base() as never);
     vi.mocked(api.getDefaultSettings).mockResolvedValue(DEFAULTS as never);

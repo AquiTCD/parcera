@@ -169,7 +169,7 @@ export const Settings: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
-      <SpeechSetupCard port={settings.app?.port || DEFAULT_PORT} />
+      <SpeechSetupCard port={serverPort || DEFAULT_PORT} />
 
       {/* Main content with sidebar */}
       <div className="flex-1 overflow-hidden">
