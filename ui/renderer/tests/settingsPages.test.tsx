@@ -171,17 +171,40 @@ describe('配信', () => {
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/twitch/test-event'), expect.anything());
   });
 
+  const credentials = (secret: string) => base({ twitch: { client_id: 'id', client_secret: secret } });
+
   it('folds the credentials away only while connected and complete', async () => {
     vi.mocked(api.twitchGetAuthStatus).mockResolvedValue(true);
-    const filled = base({ twitch: { client_id: 'id', client_secret: 'secret' } });
-    const { container, unmount } = render(<StreamPage {...props(filled)} />);
+    const { container, unmount } = render(<StreamPage {...props(credentials('secret'))} />);
     await screen.findByText('認証済み');
-    expect(container.querySelector('details summary')?.textContent).toContain('Client ID');
+    await waitFor(() => expect(container.querySelector('details')!.open).toBe(false));
     unmount();
 
-    render(<StreamPage {...props(base({ twitch: { client_id: 'id', client_secret: '' } }))} />);
+    const second = render(<StreamPage {...props(credentials(''))} />);
     await screen.findByText('認証済み');
-    expect(screen.queryByText(/Client ID \/ Client Secret を表示/)).toBeNull();
+    expect(second.container.querySelector('details')!.open).toBe(true);
+  });
+
+  it('keeps the secret field in place while it is being retyped', async () => {
+    vi.mocked(api.twitchGetAuthStatus).mockResolvedValue(true);
+    const p = props(credentials(''));
+    const { container, rerender } = render(<StreamPage {...p} />);
+    await screen.findByText('認証済み');
+    const field = screen.getByPlaceholderText('Twitch App Client Secret');
+    rerender(<StreamPage {...p} settings={credentials('n') as never} />);
+    expect(field.isConnected).toBe(true);
+    expect(container.querySelector('details')!.open).toBe(true);
+  });
+
+  it('adds the port to the file URLs, and falls back to HTTP without them', async () => {
+    const { unmount } = render(<StreamPage {...props(base({ app: { port: 9000 } }))} />);
+    await screen.findByText('file:///tmp/obs-events.html?port=9000');
+    unmount();
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    render(<StreamPage {...props(base())} />);
+    expect(screen.getByText('http://127.0.0.1:8676/config/obs-events.html')).toBeInTheDocument();
+    expect(screen.getByText('http://127.0.0.1:8676/config/obs-comments.html')).toBeInTheDocument();
   });
 
   it('keeps reading aloud off without speech.cpp, but not the on-screen comments', () => {
@@ -237,20 +260,83 @@ describe('セットアップ', () => {
     expect(screen.getByDisplayValue('fb-key')).toBeInTheDocument();
   });
 
-  it('stays mounted after leaving, so a download is not cancelled', async () => {
-    const stop = vi.fn();
-    vi.mocked(api.checkModelCached).mockResolvedValue(false as never);
-    vi.mocked(api.downloadModel).mockReturnValue(stop as never);
-    vi.mocked(api.getSettings).mockResolvedValue(base({ llm: { provider: 'local' } }) as never);
+  describe('while speech.cpp downloads', () => {
+    let signals: AbortSignal[] = [];
+
+    /** speech.cpp is not installed, and a download never finishes. */
+    beforeEach(() => {
+      signals = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
+          if (String(url).includes('/speech/install')) {
+            signals.push(init!.signal!);
+            return { ok: true, status: 200, body: new ReadableStream() };
+          }
+          if (String(url).includes('/speech/status')) {
+            return {
+              ok: true,
+              json: async () => ({ ready: false, platform_supported: true, binary_installed: false, models: [] }),
+            };
+          }
+          return fetchMock(url);
+        })
+      );
+    });
+
+    const openSetup = async () => {
+      vi.mocked(api.getSettings).mockResolvedValue(base() as never);
+      vi.mocked(api.getDefaultSettings).mockResolvedValue(DEFAULTS as never);
+      render(<Settings />);
+      await waitFor(() => expect(screen.queryByText(/ローディング/)).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'セットアップ' }));
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'ダウンロード' })).toHaveLength(2));
+    };
+
+    /** 0 is the recognition card, 1 the synthesis card. */
+    const download = async (index: number) => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'ダウンロード' })[index]);
+      await waitFor(() => expect(signals).toHaveLength(1));
+    };
+
+    it('goes on after leaving the page', async () => {
+      await openSetup();
+      await download(1);
+      fireEvent.click(screen.getByRole('button', { name: 'ログ' }));
+      expect(signals[0].aborted).toBe(false);
+    });
+
+    it('goes on while the port field is edited', async () => {
+      await openSetup();
+      await download(1);
+      fireEvent.change(screen.getByLabelText(/WebSocketポート番号/), { target: { value: '867' } });
+      expect(signals[0].aborted).toBe(false);
+    });
+
+    it('blocks the other card, and frees it when its own card goes away', async () => {
+      await openSetup();
+      await download(1);
+      const other = () => screen.getAllByRole('button', { name: 'ダウンロード' })[0];
+      await waitFor(() => expect(other()).toBeDisabled());
+      fireEvent.keyDown(screen.getByRole('combobox', { name: '合成エンジン' }), { key: 'ArrowDown' });
+      fireEvent.keyDown(await screen.findByRole('option', { name: /VOICEVOX/ }), { key: 'Enter' });
+      await waitFor(() => expect(other()).not.toBeDisabled());
+    });
+  });
+
+  it('rechecks what is installed when the page is opened again', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue(base() as never);
     vi.mocked(api.getDefaultSettings).mockResolvedValue(DEFAULTS as never);
     render(<Settings />);
     await waitFor(() => expect(screen.queryByText(/ローディング/)).toBeNull());
+    const sttChecks = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('model=haas')).length;
 
     fireEvent.click(screen.getByRole('button', { name: 'セットアップ' }));
-    fireEvent.click(await screen.findByRole('button', { name: /ダウンロード/ }));
-    expect(api.downloadModel).toHaveBeenCalled();
+    await screen.findByText('speech.cpp STT ランタイム');
+    const before = sttChecks();
     fireEvent.click(screen.getByRole('button', { name: 'ログ' }));
-    expect(stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'セットアップ' }));
+    await waitFor(() => expect(sttChecks()).toBeGreaterThan(before));
   });
 });
 

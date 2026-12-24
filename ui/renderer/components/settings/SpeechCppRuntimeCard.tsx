@@ -37,6 +37,10 @@ interface SpeechCppRuntimeCardProps {
   /** Another card is downloading; the server installs one thing at a time. */
   blocked?: boolean;
   onInstallingChange?: (installing: boolean) => void;
+  /** The port the server listens on, when it can differ from the one being edited. */
+  port?: number;
+  /** False while the card is mounted but not on screen; turning true rechecks. */
+  active?: boolean;
 }
 
 const DEFAULT_MODEL = 'irodori-tts-v5-pdd4';
@@ -61,8 +65,10 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   onReady,
   blocked = false,
   onInstallingChange,
+  port: serverPort,
+  active = true,
 }) => {
-  const port = settings.app?.port || DEFAULT_PORT;
+  const port = serverPort || settings.app?.port || DEFAULT_PORT;
   const [runtime, setRuntime] = useState<SpeechRuntimeStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -115,13 +121,25 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
-      abortRef.current?.abort();
     };
   }, [fetchStatus]);
 
   useEffect(() => {
     onInstallingChange?.(installing);
   }, [installing]);
+
+  // Only going away cancels a download; a card that is gone blocks nobody.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      onInstallingChange?.(false);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (active && hasLoadedRef.current && !installing) void fetchStatus();
+  }, [active]);
 
   const handleInstall = async () => {
     abortRef.current?.abort();

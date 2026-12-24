@@ -96,12 +96,14 @@ OBS Browser Source は Tauri IPC を使えないため、Python 経由で設定 
 
 ### 2-6. OBS URL の設定画面表示
 
-`ui/renderer/components/sections/AdvancedSection.tsx` で `GET /config/obs-html-path` を呼び出し、`file://` URI を優先表示。Parcera が未起動の場合は HTTP フォールバック URL を表示。
+`ui/renderer/components/settings/blocks/ObsUrlsCard.tsx`（「配信」ページ）で `GET /config/obs-html-path` などを呼び出し、`file://` URI を優先表示。Parcera が未起動の場合は HTTP フォールバック URL を表示。
 
 ```
-OBS Browser Source URL
-AI アバター:   file:///...obs.html?type=ai   [コピー]
-User アバター: file:///...obs.html?type=user  [コピー]
+OBS に入れる URL
+AI アバター:      file:///...obs.html?type=ai   [コピー]
+あなたのアバター: file:///...obs.html?type=user  [コピー]
+コメント:         file:///...obs-comments.html   [コピー]
+イベント演出:     file:///...obs-events.html     [コピー]
 ```
 
 ### 2-7. フロントエンド lipsync 購読（Tauri React アプリ）
@@ -126,7 +128,7 @@ User アバター: file:///...obs.html?type=user  [コピー]
 | `ui/renderer/lib/comm.ts` | 追加: `startLipsyncWebSocket()`, `startObsServerWatcher()` |
 | `ui/renderer/lib/visual.ts` | 追加: external lipsync 優先ロジック |
 | `ui/renderer/lib/hooks/useAvatar.ts` | 変更: OBS モード分岐（getUserMedia スキップ、WS lipsync 購読） |
-| `ui/renderer/components/sections/AdvancedSection.tsx` | 追加: OBS URL 表示 UI |
+| `ui/renderer/components/settings/blocks/ObsUrlsCard.tsx` | 追加: OBS URL 表示 UI |
 | `configs/settings.default.yaml` | 追加: `app.frontend_port: 8677` |
 | `src-tauri/Cargo.toml` | 追加: `tauri-plugin-localhost = "2"` |
 | `src-tauri/src/settings_store.rs` | 追加: `get_frontend_port()` |

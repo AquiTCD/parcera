@@ -24,6 +24,13 @@ export const TwitchCard: React.FC<SectionProps> = ({ settings, defaultSettings, 
   const [testEventError, setTestEventError] = useState<string | null>(null);
   const tw = settings.twitch || {};
 
+  // Folded away once connected. Decided when the connection changes, not on each
+  // keystroke, so that the field being typed in stays where it is.
+  const [credentialsOpen, setCredentialsOpen] = useState(true);
+  useEffect(() => {
+    setCredentialsOpen(!(isAuthorized && tw.client_id && tw.client_secret));
+  }, [isAuthorized]);
+
   useEffect(() => {
     if (!isAuthorized) return;
     const fetchStatus = async () => {
@@ -89,15 +96,10 @@ export const TwitchCard: React.FC<SectionProps> = ({ settings, defaultSettings, 
       />
 
       <Subheading>認証</Subheading>
-      {/* Out of the way once connected, but open again if a value has gone missing. */}
-      {isAuthorized && tw.client_id && tw.client_secret ? (
-        <details className="space-y-4">
-          <summary className="cursor-pointer text-xs text-muted-foreground">Client ID / Client Secret を表示</summary>
-          <div className="pt-3">{credentials}</div>
-        </details>
-      ) : (
-        credentials
-      )}
+      <details open={credentialsOpen} onToggle={(e) => setCredentialsOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-xs text-muted-foreground">Client ID / Client Secret</summary>
+        <div className="pt-3">{credentials}</div>
+      </details>
       <div className="flex items-center gap-3">
         {isAuthorized ? (
           <>

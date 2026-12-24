@@ -48,12 +48,21 @@ const LocalModelDownloader: React.FC<{ modelName: string; port: number }> = ({ m
   );
 };
 
-export const SetupPage: React.FC<SectionProps> = ({
+type SetupPageProps = SectionProps & {
+  /** The port the running server listens on; the one in the form applies after a restart. */
+  serverPort?: number;
+  /** False while the page is kept mounted behind another one. */
+  active?: boolean;
+};
+
+export const SetupPage: React.FC<SetupPageProps> = ({
   settings,
   defaultSettings,
   updateNested,
   updateProvider,
   setStatus,
+  serverPort,
+  active = true,
 }) => {
   const llm = settings.llm?.provider || 'gemini';
   const apiKey = settings.llm?.providers?.[llm]?.api_key;
@@ -61,8 +70,9 @@ export const SetupPage: React.FC<SectionProps> = ({
   const [installing, setInstalling] = useState<'stt' | 'tts' | null>(null);
 
   useEffect(() => {
-    if (llmError) setStatus({ message: `モデル取得エラー: ${llmError.message}`, type: 'error' });
-  }, [llmError, setStatus]);
+    // Not while hidden: it would replace the message of the page on screen.
+    if (llmError && active) setStatus({ message: `モデル取得エラー: ${llmError.message}`, type: 'error' });
+  }, [llmError, setStatus, active]);
 
   const fetchModels = () => {
     if (!apiKey) {
@@ -75,7 +85,7 @@ export const SetupPage: React.FC<SectionProps> = ({
   const stt = settings.stt?.provider || 'speech_cpp';
   const tts = settings.tts?.provider || 'speech_cpp';
   const engine = tts === 'aivisspeech' || tts === 'voicevox' ? tts : null;
-  const port = settings.app?.port || DEFAULT_PORT;
+  const port = serverPort || settings.app?.port || DEFAULT_PORT;
   const isWindows = api.platform === 'win32';
   const localModel = settings.llm?.providers?.local?.model ?? LOCAL_MODEL_PRESETS[0].value;
 
@@ -151,6 +161,8 @@ export const SetupPage: React.FC<SectionProps> = ({
             setStatus={setStatus}
             blocked={installing === 'tts'}
             onInstallingChange={track('stt')}
+            port={port}
+            active={active}
           />
         )}
         {(stt === 'google' || stt === 'azure') && (
@@ -176,6 +188,8 @@ export const SetupPage: React.FC<SectionProps> = ({
             setStatus={setStatus}
             blocked={installing === 'stt'}
             onInstallingChange={track('tts')}
+            port={port}
+            active={active}
           />
         )}
         {tts === 'google' && (

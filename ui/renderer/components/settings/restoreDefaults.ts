@@ -5,7 +5,8 @@ import type { PageId } from '../sections/types';
  * What "reset this section" restores, per page: exactly the settings the page shows.
  *
  * A path names a value or a whole subtree. `llm.providers.@.x` means the field of
- * the LLM provider in use. Credentials survive every reset, also inside subtrees.
+ * the LLM provider in use, and also of the default one on the page that switches
+ * back to it. Credentials survive every reset, also inside subtrees.
  */
 const PAGE_PATHS: Record<PageId, string[]> = {
   situation: ['knowledge', 'user_profile.mode', 'response_sensitivity'],
@@ -53,7 +54,7 @@ const PAGE_PATHS: Record<PageId, string[]> = {
   setup: [
     'llm.provider',
     'llm.providers.@.model',
-    'llm.providers.@.max_tokens',
+    'llm.providers.local.max_tokens',
     'llm.fallback',
     'stt.provider',
     'stt.fallback',
@@ -117,19 +118,28 @@ export function getDefaultsForTab(
   if (!paths) return null;
 
   const provider = current.llm?.provider || 'gemini';
+  // A page that resets the provider shows the default one afterwards.
+  const providers = new Set([provider]);
+  if (paths.includes('llm.provider')) providers.add(defaults.llm?.provider || 'gemini');
+
   let next = current as unknown as Tree;
   for (const path of paths) {
-    const keys = path.replace('@', provider).split('.');
-    const restored = keepCredentials(read(current, keys), structuredClone(read(defaults, keys)));
-    next = write(next, keys, restored);
+    // Only Gemini shows the split threshold.
+    if (path.startsWith('llm.providers.gemini.') && provider !== 'gemini') continue;
+    for (const name of providers) {
+      const keys = path.replace('@', name).split('.');
+      const restored = keepCredentials(read(current, keys), structuredClone(read(defaults, keys)));
+      next = write(next, keys, restored);
+    }
   }
 
   // A thinking level and a trained adapter belong to the model they were set for.
-  const model = ['llm', 'providers', provider, 'model'];
-  if (read(next, model) !== read(current, model)) {
-    for (const [key, empty] of [['thinking_level', ''], ['adapter_path', '']] as const) {
-      const keys = ['llm', 'providers', provider, key];
-      if (read(next, keys)) next = write(next, keys, empty);
+  for (const name of providers) {
+    const model = ['llm', 'providers', name, 'model'];
+    if (read(next, model) === read(current, model)) continue;
+    for (const key of ['thinking_level', 'adapter_path']) {
+      const keys = ['llm', 'providers', name, key];
+      if (read(next, keys)) next = write(next, keys, '');
     }
   }
 

@@ -60,8 +60,14 @@ export const Settings: React.FC = () => {
   }, []);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // The server keeps the port it started with until the app restarts.
+  const [serverPort, setServerPort] = useState<number>();
+
   useEffect(() => {
-    api.getSettings().then((s) => setSettings(replaceRemovedProviders(s)));
+    api.getSettings().then((s) => {
+      setSettings(replaceRemovedProviders(s));
+      setServerPort(s.app?.port || DEFAULT_PORT);
+    });
     api.getDefaultSettings().then(setDefaultSettings);
   }, [setSettings]);
 
@@ -86,7 +92,7 @@ export const Settings: React.FC = () => {
 
   const handleRestoreDefaults = useCallback(() => {
     const label = NAV_ITEMS.find((n) => n.id === activeSection)?.label ?? activeSection;
-    if (!window.confirm(`「${label}」セクションの設定を初期値に戻しますか？\n（「保存する」を押すまで確定しません）`)) return;
+    if (!window.confirm(`「${label}」ページの設定を初期値に戻しますか？\n（「保存する」を押すまで確定しません）`)) return;
     if (!defaultSettings) {
       setStatus({ message: 'エラー: 初期値を取得できませんでした', type: 'error' });
       return;
@@ -179,7 +185,7 @@ export const Settings: React.FC = () => {
           {activeSection !== 'setup' && <ActivePage {...sectionProps} />}
           {setupOpened && (
             <div hidden={activeSection !== 'setup'}>
-              <SetupPage {...sectionProps} />
+              <SetupPage {...sectionProps} serverPort={serverPort} active={activeSection === 'setup'} />
             </div>
           )}
         </SidebarLayout>
@@ -193,7 +199,7 @@ export const Settings: React.FC = () => {
           className="text-xs text-muted-foreground hover:text-foreground"
           onClick={handleRestoreDefaults}
         >
-          このセクションをリセット
+          このページを初期値に戻す
         </Button>
         <div className="flex-1" />
         {status.message && (

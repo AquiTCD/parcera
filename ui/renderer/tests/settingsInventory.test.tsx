@@ -130,6 +130,24 @@ describe('section reset', () => {
     expect(local.thinking_level).toBeFalsy();
   });
 
+  it('resets the model of the AI service the setup page shows afterwards too', () => {
+    const current = settingsFor('cloud');
+    put(current, 'llm.providers.gemini.model', 'custom-gemini');
+    put(current, 'llm.providers.openai.model', 'custom-openai');
+    const after = reset('setup', current);
+    expect(after.llm.provider).toBe(DEFAULTS.llm.provider);
+    expect(after.llm.providers.gemini.model).toBe(DEFAULTS.llm.providers.gemini.model);
+    expect(after.llm.providers.openai.model).toBe(DEFAULTS.llm.providers.openai.model);
+  });
+
+  it('leaves values that the page does not show', () => {
+    const current = settingsFor('cloud');
+    put(current, 'llm.providers.gemini.option_split_threshold', 123);
+    put(current, 'llm.providers.openai.max_tokens', 456);
+    expect(reset('character', current).llm.providers.gemini.option_split_threshold).toBe(123);
+    expect(reset('setup', current).llm.providers.openai.max_tokens).toBe(456);
+  });
+
   it('reports a page it does not know', () => {
     expect(getDefaultsForTab('nope', DEFAULTS as never, settingsFor('base') as never)).toBeNull();
   });
