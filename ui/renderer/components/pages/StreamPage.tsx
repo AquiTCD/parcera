@@ -15,8 +15,8 @@ const SPEEDS = [
 
 const LIMITS = [
   { key: 'user_cooldown', label: '同一ユーザーのクールダウン（秒）', initial: 60 },
-  { key: 'global_cooldown', label: '全体のクールダウン（秒）', initial: 30 },
-  { key: 'max_queue_size', label: 'キューの最大数', initial: 5 },
+  { key: 'global_cooldown', label: '全体のクールダウン（秒）', initial: 10 },
+  { key: 'max_queue_size', label: 'キューの最大数', initial: 3 },
   { key: 'queue_expiry_seconds', label: 'メッセージの有効期限（秒）', initial: 120 },
 ] as const;
 
