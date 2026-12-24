@@ -156,7 +156,6 @@ async def test_openai_tts_synthesize_success():
         "input": "こんにちは",
         "voice": "none",
         "response_format": "wav",
-        "speed": 1.1,
         "voice_caption": "落ち着いた女性",
         "codec_decoder": "w768-48k",
     }

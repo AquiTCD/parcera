@@ -17,6 +17,7 @@ import httpx
 from core.ignore import IgnoreReason, log_ignored
 from core.logsetup import current_uid
 from core.playback_coordinator import PlaybackCoordinator, PlaybackTicket
+from core.time_stretch import change_wav_speed_off_loop
 from core.twitch_tts_formatter import format_twitch_comment
 
 logger = logging.getLogger(__name__)
@@ -55,8 +56,6 @@ class TwitchTTSService:
             "voice": voice,
             "response_format": "wav",
         }
-        if speed is not None:
-            payload["speed"] = float(speed)
         if codec_decoder:
             payload["codec_decoder"] = codec_decoder
 
@@ -70,7 +69,7 @@ class TwitchTTSService:
                 return b""
             res = await client.post(f"{api_url}/v1/audio/speech", json=payload, headers=headers)
             res.raise_for_status()
-            return res.content
+        return await change_wav_speed_off_loop(res.content, speed)
 
     def _select_target(self, output_mode: str) -> Optional[Tuple[str, str, Any]]:
         """Choose exactly one destination socket at playback time (zero double-play)."""
