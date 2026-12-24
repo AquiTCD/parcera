@@ -126,6 +126,27 @@ async def test_a_turn_answered_by_the_fallback_names_its_model(caplog):
 
 
 @pytest.mark.asyncio
+async def test_a_later_turn_does_not_change_the_model_named(caplog):
+    import run_server
+
+    caplog.set_level(logging.INFO)
+    server = make_server()
+    server.llm._active_turn_is_secondary = True
+    server.llm.secondary.model = "fallback-model"
+    server.aiavatar_server.sts.invoke = two_sentences()
+
+    async def another_turn_starts(message):
+        if message["type"] != "thinking":
+            server.llm._active_turn_is_secondary = False
+
+    server._broadcast_json.side_effect = another_turn_starts
+
+    await run_server.handle_mic_audio(server, b"audio")
+
+    assert timing(caplog)[0]["llm_model"] == "fallback-model"
+
+
+@pytest.mark.asyncio
 async def test_a_failing_timing_line_does_not_break_the_turn(caplog, monkeypatch):
     import run_server
 

@@ -452,6 +452,8 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
                 )
                 raise
             all_ready = time.monotonic()
+            # Read now: a turn started while this one waits or plays resets the flag.
+            llm_model = _answering_model(server.llm)
 
             if not await coord.wait_turn(ticket):
                 return
@@ -474,7 +476,8 @@ async def handle_mic_audio(server: ParceraServer, audio_data: bytes) -> None:
             if first_sent is not None:
                 try:
                     _log_turn_timing(
-                        server, started, recognized, audio_ready, all_ready, first_sent, ticket.active_at
+                        server, started, recognized, audio_ready, all_ready, first_sent,
+                        ticket.active_at, llm_model,
                     )
                 except Exception:
                     # A measurement must not cut the turn short.
@@ -508,9 +511,16 @@ def _streaming_gaps(audio_ready: list, turn_granted: float) -> tuple:
     return total, longest
 
 
+def _answering_model(llm) -> str:
+    """The wrapper passes attributes through to the primary, even when the fallback answered."""
+    if getattr(llm, "_active_turn_is_secondary", False) is True:
+        llm = llm.secondary
+    return str(getattr(llm, "model", ""))
+
+
 def _log_turn_timing(
     server, started: float, recognized: float, audio_ready: list, all_ready: float,
-    first_sent: float, turn_granted: float,
+    first_sent: float, turn_granted: float, llm_model: str,
 ) -> None:
     """One line per spoken reply, in seconds from the VAD flush of the utterance.
 
@@ -518,10 +528,6 @@ def _log_turn_timing(
     it been sent as soon as it was ready, and the gaps are the silence that would
     have caused. Time behind comment read-aloud is excluded from both.
     """
-    # The wrapper passes attributes through to the primary, even when the fallback answered.
-    llm = server.llm
-    if getattr(llm, "_active_turn_is_secondary", False) is True:
-        llm = llm.secondary
     first_ready = audio_ready[0][0]
     gain = max(0.0, first_sent - max(first_ready, turn_granted))
     gap_total, gap_max = _streaming_gaps(audio_ready, turn_granted)
@@ -543,7 +549,7 @@ def _log_turn_timing(
         streaming_gap_total_sec=None if gap_total is None else round(gap_total, 3),
         streaming_gap_max_sec=None if gap_max is None else round(gap_max, 3),
         audio_chunks=len(audio_ready),
-        llm_model=str(getattr(llm, "model", "")),
+        llm_model=llm_model,
         tts=type(server.tts).__name__,
     )
 
