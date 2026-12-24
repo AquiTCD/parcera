@@ -62,6 +62,35 @@ def test_the_very_last_milliseconds_are_kept():
         assert np.abs(out[-240:]).max() > 6000, extra
 
 
+@pytest.mark.parametrize("rate", [0.5, 0.8, 1.1, 1.2, 1.3, 1.5])
+def test_the_last_60_ms_come_out_untouched(rate):
+    noise = np.random.default_rng(0).integers(-8000, 8000, SR * 2).astype(np.int16)
+    last = SR * 60 // 1000
+    for extra in range(0, 1500, 97):
+        x = noise[:SR + extra]
+
+        assert np.array_equal(time_stretch(x, SR, rate)[-last:], x[-last:]), extra
+
+
+@pytest.mark.parametrize("rate", [1.1, 1.3, 1.5])
+@pytest.mark.parametrize("burst_ms", [20, 30])
+def test_a_consonant_length_sound_near_the_end_survives(rate, burst_ms):
+    burst = tone(burst_ms / 1000, freq=1000.0)
+    for before_ms in range(0, 200, 5):
+        for extra in range(0, 1500, 211):
+            x = np.zeros(SR + extra, dtype=np.int16)
+            end = len(x) - SR * before_ms // 1000
+            x[end - len(burst):end] = burst
+            out = time_stretch(x, SR, rate).astype(float)
+            assert np.abs(out).max() > 4000, (before_ms, extra)
+
+
+def test_an_odd_number_of_bytes_is_not_turned_into_silence():
+    source = wav(tone(1.0)) [:-1]
+
+    assert abs(seconds(change_wav_speed(source, 1.25)) - 0.8) < 0.01
+
+
 def test_wav_is_changed_and_speed_is_limited_to_the_supported_range():
     source = wav(tone(3.0))
     assert abs(seconds(change_wav_speed(source, 1.5)) - 2.0) < 0.01
