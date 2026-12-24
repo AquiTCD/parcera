@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { buildServerUrl, DEFAULT_PORT } from '../../lib/comm';
 import { installSpeechModel, startSpeechEngine } from '../../lib/speechInstall';
+import { confirmAction } from '../../lib/confirmAction';
 import type { ParceraSettings } from '../../../shared/types';
 
 interface SpeechModelStatus {
@@ -75,6 +76,7 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -98,8 +100,10 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
       if (!mountedRef.current) return;
       hasLoadedRef.current = true;
       setRuntime(data);
+      setCheckFailed(false);
     } catch (e: any) {
       if (!mountedRef.current) return;
+      setCheckFailed(true);
       setErrorMsg(e?.message || '状態確認に失敗しました');
       if (!hasLoadedRef.current) {
         retryTimerRef.current = setTimeout(() => {
@@ -187,6 +191,8 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
   };
 
   const handleDeleteModel = async () => {
+    const question = `${model} のモデルを削除しますか？\nもう一度使うにはダウンロードが必要です。`;
+    if (!(await confirmAction(question, { confirmLabel: '削除する' }))) return;
     setErrorMsg(null);
     try {
       const res = await fetch(
@@ -220,6 +226,14 @@ export const SpeechCppRuntimeCard: React.FC<SpeechCppRuntimeCardProps> = ({
           <span className="text-sm font-medium truncate">
             {title}
             {runtime?.ready && runtime.binary_version ? ` (${runtime.binary_version})` : ''}
+          </span>
+          {/* `ready` only says the files are there, not that the engine is running. */}
+          <span
+            className={`shrink-0 text-xs ${
+              runtime?.ready && !checkFailed ? 'text-emerald-500' : 'text-amber-500'
+            }`}
+          >
+            {checkFailed ? '確認できません' : !runtime ? '確認中' : runtime.ready ? '導入済み' : '未導入'}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">

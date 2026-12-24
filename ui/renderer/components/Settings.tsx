@@ -18,6 +18,8 @@ import { Button } from './ui/button';
 import { getDefaultsForTab } from './settings/restoreDefaults';
 import { SpeechSetupCard } from './settings/SpeechSetupCard';
 import { DEFAULT_PORT } from '../lib/comm';
+import { confirmAction } from '../lib/confirmAction';
+import { mergeChanges, sameSettings } from '../lib/sameSettings';
 
 const PAGES: Record<PageId, { label: string; Page: React.FC<SectionProps>; secondary?: boolean }> = {
   situation: { label: 'シチュエーション', Page: SituationPage },
@@ -47,6 +49,12 @@ export const Settings: React.FC = () => {
   } = useSettingsState(null);
 
   const [defaultSettings, setDefaultSettings] = useState<ParceraSettings | null>(null);
+  // What the settings file holds, to tell whether the form has changes of its own.
+  const [saved, setSaved] = useState<ParceraSettings | null>(null);
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  // The last thing sent to be saved; its report back is not news to the form.
+  const sentRef = useRef<ParceraSettings | null>(null);
   const [status, setStatus] = useState<{ message: string; type: 'success' | 'error' | '' }>({
     message: '',
     type: '',
@@ -65,11 +73,31 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     api.getSettings().then((s) => {
-      setSettings(replaceRemovedProviders(s));
+      const shown = replaceRemovedProviders(s);
+      setSettings(shown);
+      setSaved(shown);
       setServerPort(s.app?.port || DEFAULT_PORT);
     });
     api.getDefaultSettings().then(setDefaultSettings);
   }, [setSettings]);
+
+  // The avatar windows write settings too. Take those values in,
+  // so that saving here does not put the old ones back.
+  useEffect(
+    () =>
+      api.onSettingsChanged((next) => {
+        const before = savedRef.current;
+        if (!before) return;
+        const after = replaceRemovedProviders(next);
+        savedRef.current = after;
+        setSaved(after);
+        // Merging our own save back would undo an edit reverted since it was sent.
+        const ownSave = sentRef.current !== null && sameSettings(after, sentRef.current);
+        sentRef.current = null;
+        if (!ownSave) setSettings((form) => form && mergeChanges(before, after, form));
+      }),
+    [setSettings]
+  );
 
   useEffect(() => {
     // The payload says what could not be applied; it stays up until a reload that worked.
@@ -90,9 +118,10 @@ export const Settings: React.FC = () => {
     };
   }, []);
 
-  const handleRestoreDefaults = useCallback(() => {
+  const handleRestoreDefaults = useCallback(async () => {
     const label = NAV_ITEMS.find((n) => n.id === activeSection)?.label ?? activeSection;
-    if (!window.confirm(`「${label}」ページの設定を初期値に戻しますか？\n（「保存する」を押すまで確定しません）`)) return;
+    const question = `「${label}」ページの設定を初期値に戻しますか？\n（「保存する」を押すまで確定しません）`;
+    if (!(await confirmAction(question, { confirmLabel: '初期値に戻す' }))) return;
     if (!defaultSettings) {
       setStatus({ message: 'エラー: 初期値を取得できませんでした', type: 'error' });
       return;
@@ -102,7 +131,8 @@ export const Settings: React.FC = () => {
       setStatus({ message: 'エラー: このページは初期値に戻せません', type: 'error' });
       return;
     }
-    setSettings(reset);
+    // From the form as it is now: something may have finished behind the question.
+    setSettings((now) => now && (getDefaultsForTab(activeSection, defaultSettings, now) ?? now));
     setStatus({ message: '初期値をロードしました（保存で確定）', type: 'success' });
     setTimeout(() => setStatus({ message: '', type: '' }), 5000);
   }, [activeSection, defaultSettings, settings, setSettings]);
@@ -111,11 +141,16 @@ export const Settings: React.FC = () => {
     if (!settings) return;
     setStatus({ message: '保存中...', type: '' });
     try {
+      const savedBefore = savedRef.current;
+      sentRef.current = settings;
       const result = await api.saveSettings(settings);
       if (!result.success) {
+        sentRef.current = null;
         setStatus({ message: '保存エラー: ' + result.error, type: 'error' });
         return;
       }
+      // A change report that arrived meanwhile is newer than what was just sent.
+      if (savedRef.current === savedBefore) setSaved(settings);
       // Apply avatar window visibility and always-on-top on save (fire-and-forget)
       const windows = settings.app?.windows;
       if (windows) {
@@ -155,6 +190,7 @@ export const Settings: React.FC = () => {
   const sectionProps = {
     settings,
     defaultSettings: defaultSettings || undefined,
+    savedSettings: saved || undefined,
     updateRoot,
     updateNested,
     updateProvider,
@@ -174,6 +210,7 @@ export const Settings: React.FC = () => {
       {/* Main content with sidebar */}
       <div className="flex-1 overflow-hidden">
         <SidebarLayout
+          pageId={activeSection}
           sidebar={
             <SidebarNav
               items={NAV_ITEMS}
@@ -202,6 +239,9 @@ export const Settings: React.FC = () => {
           このページを初期値に戻す
         </Button>
         <div className="flex-1" />
+        {saved && !sameSettings(saved, settings) && (
+          <span className="text-sm text-yellow-400">未保存の変更あり</span>
+        )}
         {status.message && (
           <span
             className={

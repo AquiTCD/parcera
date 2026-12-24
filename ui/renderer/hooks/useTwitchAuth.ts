@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { api } from '../lib/api';
+import { confirmAction } from '../lib/confirmAction';
 
 export const useTwitchAuth = (setStatus: (status: { message: string; type: '' | 'success' | 'error' }) => void) => {
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -35,12 +36,13 @@ export const useTwitchAuth = (setStatus: (status: { message: string; type: '' | 
       await api.twitchStartAuth();
       setStatus({ message: 'ブラウザでTwitch認可画面を開きました。', type: 'success' });
     } catch (e: any) {
-      setStatus({ message: '認証エラー: ' + e.message, type: 'error' });
+      // A Tauri command rejects with a plain string.
+      setStatus({ message: '認証エラー: ' + (e?.message ?? String(e)), type: 'error' });
     }
   };
 
   const handleClearAuth = async () => {
-    if (window.confirm('Twitchの認証情報を削除しますか？')) {
+    if (await confirmAction('Twitchの認証情報を削除しますか？', { confirmLabel: '解除する' })) {
       await api.twitchClearAuth();
       setIsAuthorized(false);
       setStatus({ message: '認証情報を削除しました。', type: 'success' });

@@ -7,7 +7,7 @@ import { PageLink, SettingsCard, SettingsPage } from '../settings/fields';
 
 const SIDES = [
   { type: 'ai', label: 'AIアバター パス' },
-  { type: 'user', label: 'USERアバター パス' },
+  { type: 'user', label: 'あなたのアバター パス' },
 ] as const;
 
 export const AvatarPage: React.FC<SectionProps> = ({

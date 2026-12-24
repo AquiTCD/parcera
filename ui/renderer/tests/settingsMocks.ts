@@ -9,6 +9,7 @@ export type Json = Record<string, any>;
 export const apiMock = () => ({
   platform: 'darwin',
   getSettings: vi.fn(),
+  onSettingsChanged: vi.fn(() => vi.fn()),
   getDefaultSettings: vi.fn(),
   saveSettings: vi.fn(),
   closeWindow: vi.fn(),

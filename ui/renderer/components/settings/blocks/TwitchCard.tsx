@@ -8,7 +8,7 @@ import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Label } from '../../ui/label';
 import { Switch } from '../../ui/switch';
-import { ListRow, SettingsCard, Subheading, SwitchRow, TextRow } from '../fields';
+import { Hint, ListRow, SettingsCard, Subheading, SwitchRow, TestButton, TextRow } from '../fields';
 
 const REACTIONS = [
   { key: 'react_to_follow', label: 'フォローに反応する', eventType: 'follow' },
@@ -17,12 +17,23 @@ const REACTIONS = [
   { key: 'react_to_bits', label: 'ビッツに反応する', eventType: '' },
 ] as const;
 
-export const TwitchCard: React.FC<SectionProps> = ({ settings, defaultSettings, updateNested, setStatus }) => {
+export const TwitchCard: React.FC<SectionProps> = ({
+  settings,
+  defaultSettings,
+  savedSettings,
+  updateNested,
+  setStatus,
+}) => {
   const { isAuthorized, handleStartAuth, handleClearAuth } = useTwitchAuth(setStatus);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [missingSubscriptions, setMissingSubscriptions] = useState<string[]>([]);
   const [testEventError, setTestEventError] = useState<string | null>(null);
   const tw = settings.twitch || {};
+  // Authorization starts from the settings file, so the credentials must be saved.
+  const stored = (savedSettings ?? settings).twitch || {};
+  const canConnect = Boolean(
+    tw.client_id && tw.client_secret && tw.client_id === stored.client_id && tw.client_secret === stored.client_secret
+  );
 
   // Folded away once connected. Decided when the connection changes, not on each
   // keystroke, so that the field being typed in stays where it is.
@@ -108,11 +119,14 @@ export const TwitchCard: React.FC<SectionProps> = ({ settings, defaultSettings, 
             <Button variant="outline" size="sm" onClick={handleClearAuth}>連携を解除</Button>
           </>
         ) : (
-          <Button onClick={handleStartAuth} disabled={!tw.client_id || !tw.client_secret} size="sm">
+          <Button onClick={handleStartAuth} disabled={!canConnect} size="sm">
             Twitchと連携を開始
           </Button>
         )}
       </div>
+      {!isAuthorized && !canConnect && (
+        <Hint>上の Client ID と Client Secret を入力して「保存する」を押すと連携できます。</Hint>
+      )}
       {missingSubscriptions.length > 0 && (
         <p className="text-xs text-destructive">
           受け取れないイベントがあります: {missingSubscriptions.join(', ')}（Twitch の再連携か再起動を試してください）
@@ -126,14 +140,9 @@ export const TwitchCard: React.FC<SectionProps> = ({ settings, defaultSettings, 
           <Label htmlFor={key}>{label}</Label>
           <div className="flex items-center gap-2">
             {eventType && sessionId && isAuthorized && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs h-7 px-2 text-muted-foreground"
-                onClick={() => testEvent(eventType)}
-              >
+              <TestButton className="h-7 px-2" onClick={() => testEvent(eventType)}>
                 テスト
-              </Button>
+              </TestButton>
             )}
             <Switch id={key} checked={tw[key] !== false} onCheckedChange={(v) => updateNested('twitch', key, v)} />
           </div>

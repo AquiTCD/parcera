@@ -3,6 +3,8 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { buildServerUrl } from '../../lib/comm';
+import { confirmAction } from '../../lib/confirmAction';
+import { TestButton } from './fields';
 
 export interface SavedVoice {
   name: string;
@@ -234,6 +236,8 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
       setErrorMsg(`ボイス「${activeVoice}」は他の設定で使用中のため削除できません`);
       return;
     }
+    const question = `ボイス「${activeVoice}」のファイルを削除しますか？\nこの操作は取り消せません。`;
+    if (!(await confirmAction(question, { confirmLabel: '削除する' }))) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -396,19 +400,16 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
           新規作成
         </Button>
         {isPresetSelected && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleTestSelectedVoice}
-            disabled={busy || disabled}
-          >
+          <TestButton onClick={handleTestSelectedVoice} disabled={busy || disabled}>
             試聴
-          </Button>
+          </TestButton>
         )}
         {isPresetSelected && (
           <Button
             variant="outline"
             size="sm"
+            // The theme's destructive color is too dark to read as text here.
+            className="text-red-400 hover:text-red-300"
             onClick={handleDeleteVoice}
             disabled={busy || disabled || isUsedByOther}
             title={isUsedByOther ? '他の設定で使用中のため削除できません' : undefined}
@@ -516,9 +517,9 @@ export const SpeechCppVoicePicker: React.FC<SpeechCppVoicePickerProps> = ({
                 <div key={cand.id} className="flex items-center justify-between rounded border px-2 py-1.5 bg-background">
                   <span className="text-xs">候補 {idx + 1} (seed {cand.seed})</span>
                   <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => handlePlayCandidate(cand)}>
+                    <TestButton onClick={() => handlePlayCandidate(cand)}>
                       試聴
-                    </Button>
+                    </TestButton>
                     <Button size="sm" onClick={() => handleCommitCandidate(cand)} disabled={busy || !newName.trim()}>
                       この声に決定
                     </Button>

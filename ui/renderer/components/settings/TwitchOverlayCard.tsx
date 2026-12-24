@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/types';
 import type { SectionProps } from '../sections/types';
 import { FieldRow, SliderRow } from '../sections/shared';
+import { ObsNotes, TestButton } from './fields';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
@@ -89,11 +90,11 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, onChange
         <CardTitle>OBS イベント演出</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ul className="list-disc pl-4 text-xs text-muted-foreground space-y-1">
+        <ObsNotes>
           <li>演出ソースは1つだけ作り、各シーンでは「既存を追加」で使い回してください。</li>
           <li>演出はソースいっぱいに出ます。大きさと位置は OBS 側で決めてください。</li>
           <li>効果音を配信に乗せるには、OBS のソース設定で「OBS で音声を制御する」を ON にしてください。</li>
-        </ul>
+        </ObsNotes>
 
         <SliderRow
           label="効果音の音量"
@@ -198,9 +199,8 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, onChange
                     </SelectContent>
                   </Select>
                 </FieldRow>
-                <Button
-                  variant="outline"
-                  size="sm"
+                <TestButton
+                  shows
                   onClick={() => test(key, {
                     message: event.message,
                     sound: isCustom ? undefined : sound,
@@ -211,7 +211,7 @@ export const TwitchOverlayCard: React.FC<Props> = ({ overlay, defaults, onChange
                   })}
                 >
                   テスト表示
-                </Button>
+                </TestButton>
               </div>
             </details>
           );

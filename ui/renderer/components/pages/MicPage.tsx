@@ -68,7 +68,11 @@ export const MicPage: React.FC<SectionProps> = ({
         />
         <SliderRow
           label="音量閾値 (dB)"
-          description="発話と判定する最小音量レベル。0 に近いほど反応が鈍くなります。"
+          description={
+            vad?.engine === 'silero'
+              ? 'Silero VAD では聞き取りの判定には使いません。あなたのアバターの口の動きと、Silero が使えないときの判定に使います。'
+              : '発話と判定する最小音量レベル。0 に近いほど反応が鈍くなります。'
+          }
           value={vad?.volume_db_threshold ?? defaults?.volume_db_threshold ?? -20}
           min={-60}
           max={0}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { api } from '../../lib/api';
+import { confirmAction } from '../../lib/confirmAction';
 import type { ParceraSettings } from '../../../shared/types';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
@@ -160,7 +161,8 @@ export const LocalLLMProfileManager: React.FC<Props> = ({ settings, updateProvid
   };
 
   const handleDeleteProfile = async (name: string) => {
-    if (!window.confirm(`プロファイル「${name}」と学習データを削除しますか？\nこの操作は取り消せません。`)) return;
+    const question = `プロファイル「${name}」と学習データを削除しますか？\nこの操作は取り消せません。`;
+    if (!(await confirmAction(question, { confirmLabel: '削除する' }))) return;
     try {
       const res = await fetch(`http://127.0.0.1:${port}/training/profiles/${name}`, { method: 'DELETE' });
       if (!res.ok) {

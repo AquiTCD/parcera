@@ -26,7 +26,7 @@ export const WindowSettingsSection: React.FC<WindowSettingsSectionProps> = ({
 }) => {
   const winParams = settings.app?.windows?.[type] || {};
   const defaultWinParams = defaultSettings?.app?.windows?.[type] || {};
-  const labelPrefix = type === 'user' ? 'USER' : 'AI';
+  const labelPrefix = type === 'user' ? 'あなたの' : 'AI';
   const isVisible = winParams.visible ?? true;
 
   const updateWinParam = (key: string, value: unknown) => {

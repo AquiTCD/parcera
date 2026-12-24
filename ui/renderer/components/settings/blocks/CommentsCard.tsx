@@ -5,11 +5,20 @@ import { buildServerUrl, DEFAULT_PORT } from '../../../lib/comm';
 import type { SectionProps } from '../../sections/types';
 import { SliderRow } from '../../sections/shared';
 import { Badge } from '../../ui/badge';
-import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { SpeechCppVoicePicker } from '../SpeechCppVoicePicker';
 import { DEFAULT_SPEECH_CPP_ARGS } from '../constants';
-import { NumberRow, PageLink, SelectRow, SettingsCard, Subheading, SwitchRow, TextRow } from '../fields';
+import {
+  NumberRow,
+  ObsNotes,
+  PageLink,
+  SelectRow,
+  SettingsCard,
+  Subheading,
+  SwitchRow,
+  TestButton,
+  TextRow,
+} from '../fields';
 
 const ORDERS = [
   { value: 'top', label: '上から下へ追加（Twitch と同じ）' },
@@ -116,12 +125,12 @@ export const CommentsCard: React.FC<SectionProps> = ({
 
   return (
     <SettingsCard title="コメント（表示と読み上げ）">
-      <ul className="list-disc pl-4 text-xs text-muted-foreground space-y-1">
+      <ObsNotes>
         <li>読み上げを配信に乗せるには、OBS のソース設定で「OBS で音声を制御する」を ON にしてください。</li>
         <li>OBS でソースを非表示にすると読み上げも聞こえなくなることがあります。文字だけ消すときは下のスイッチを使ってください。</li>
         <li>ソースは1つだけ作り、各シーンでは「既存を追加」で使い回してください。</li>
         <li>URL をブラウザで開くと、読み上げはそちらに移ります（閉じると OBS に戻ります）。</li>
-      </ul>
+      </ObsNotes>
       <SwitchRow
         label="コメントを画面に表示"
         checked={tw.show_comments !== false}
@@ -153,9 +162,9 @@ export const CommentsCard: React.FC<SectionProps> = ({
       <p className="text-xs text-muted-foreground">
         表示サイズは OBS のブラウザソースの幅と高さで決めます（目安は幅460・高さ900）。
       </p>
-      <Button variant="outline" size="sm" onClick={() => void testDisplay()}>
+      <TestButton shows onClick={() => void testDisplay()}>
         コメント表示をテスト
-      </Button>
+      </TestButton>
 
       <Subheading>読み上げ</Subheading>
       <div className="flex gap-2">
@@ -224,14 +233,12 @@ export const CommentsCard: React.FC<SectionProps> = ({
             onChange={(e) => setTestText(e.target.value)}
             placeholder="テスト読み上げ文"
           />
-          <Button
-            variant="outline"
-            size="sm"
+          <TestButton
             disabled={!isSpeechCpp || testBusy || !tts.voice || tts.voice === 'none'}
             onClick={testReading}
           >
             テスト読み上げ
-          </Button>
+          </TestButton>
         </div>
 
         <div className="grid grid-cols-2 gap-3 pt-1">

@@ -6,7 +6,7 @@ import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { SliderRow } from '../../sections/shared';
 import { SpeechCppVoiceCard } from '../SpeechCppVoiceCard';
-import { NumberRow, PageLink, SelectRow, SettingsCard } from '../fields';
+import { NumberRow, PageLink, SelectRow, SettingsCard, TestButton } from '../fields';
 
 const NONE = '__none__';
 
@@ -206,9 +206,9 @@ export const VoiceCard: React.FC<SectionProps> = ({
             onChange={(e) => setTestText(e.target.value)}
             placeholder="テスト発話テキスト"
           />
-          <Button variant="outline" size="sm" disabled={testBusy || !testText.trim()} onClick={testSpeech}>
+          <TestButton disabled={testBusy || !testText.trim()} onClick={testSpeech}>
             AI 発話テスト
-          </Button>
+          </TestButton>
         </div>
       </div>
 

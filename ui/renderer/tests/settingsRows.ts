@@ -63,7 +63,7 @@ export const ROWS: Row[] = [
 
   // avatar
   { path: 'avatars.ai.assets_dir', page: V, label: 'AIアバター パス', op: 'text' },
-  { path: 'avatars.user.assets_dir', page: V, label: 'USERアバター パス', op: 'text' },
+  { path: 'avatars.user.assets_dir', page: V, label: 'あなたのアバター パス', op: 'text' },
   { path: 'avatars.ai.flip_horizontal', page: V, label: '左右反転する', op: 'toggle' },
   { path: 'avatars.user.flip_horizontal', page: V, label: '左右反転する', nth: 1, op: 'toggle' },
   { path: 'avatars.ai.chroma_key_enabled', page: V, label: '背景透過（クロマキー）', op: 'toggle' },

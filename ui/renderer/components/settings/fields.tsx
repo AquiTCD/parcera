@@ -3,6 +3,7 @@
  * link or a copyable URL looks and behaves the same everywhere.
  */
 import React, { useId } from 'react';
+import { Monitor, Volume2 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
@@ -33,14 +34,54 @@ export const SettingsCard: React.FC<{
   /** A card for settings most people never need to touch. */
   detail?: boolean;
   children: React.ReactNode;
-}> = ({ title, description, detail, children }) => (
-  <Card className={detail ? 'bg-card/50 border-border/50' : undefined}>
-    <CardHeader>
-      <CardTitle className={detail ? 'text-muted-foreground' : undefined}>{title}</CardTitle>
-      {description && <p className="text-xs text-muted-foreground">{description}</p>}
-    </CardHeader>
-    <CardContent className="space-y-4">{children}</CardContent>
-  </Card>
+}> = ({ title, description, detail, children }) => {
+  const note = description && <p className="text-xs text-muted-foreground">{description}</p>;
+
+  // Closed until asked for, so that the everyday settings stay in view.
+  if (detail) {
+    return (
+      <details className="rounded-lg border border-border/50 bg-card/50">
+        <summary className="cursor-pointer p-6 font-semibold text-muted-foreground">{title}</summary>
+        <CardContent className="space-y-4">
+          {note}
+          {children}
+        </CardContent>
+      </details>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {note}
+      </CardHeader>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
+  );
+};
+
+/** Tries something out: a speaker when it is heard, a screen when it is shown. */
+export const TestButton: React.FC<React.ComponentProps<typeof Button> & { shows?: boolean }> = ({
+  shows,
+  children,
+  ...props
+}) => {
+  const Icon = shows ? Monitor : Volume2;
+  return (
+    <Button type="button" variant="outline" size="sm" {...props}>
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {children}
+    </Button>
+  );
+};
+
+/** Things to know about an OBS source, folded away so the settings come first. */
+export const ObsNotes: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <details className="text-xs text-muted-foreground">
+    <summary className="cursor-pointer">OBS の注意</summary>
+    <ul className="list-disc pl-4 pt-2 space-y-1">{children}</ul>
+  </details>
 );
 
 export const Hint: React.FC<{ children: React.ReactNode }> = ({ children }) => (

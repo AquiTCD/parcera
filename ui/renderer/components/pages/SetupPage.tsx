@@ -66,6 +66,7 @@ export const SetupPage: React.FC<SetupPageProps> = ({
 }) => {
   const llm = settings.llm?.provider || 'gemini';
   const apiKey = settings.llm?.providers?.[llm]?.api_key;
+  const model: string = settings.llm?.providers?.[llm]?.model ?? '';
   const { models, error: llmError, isFetchingModels, retryModels } = useLLMModels(llm, apiKey);
   const [installing, setInstalling] = useState<'stt' | 'tts' | null>(null);
 
@@ -127,10 +128,19 @@ export const SetupPage: React.FC<SetupPageProps> = ({
             </FieldRow>
             <SelectRow
               label="モデル"
-              value={settings.llm?.providers?.[llm]?.model ?? ''}
+              hint={
+                isFetchingModels || models?.length
+                  ? undefined
+                  : 'APIキーを入れて「モデル取得」を押すと選べます。'
+              }
+              value={model}
               placeholder="モデルを選択"
               disabled={isFetchingModels || !models?.length}
-              options={(models ?? []).map((m: string) => ({ value: m, label: m }))}
+              // The chosen model stays readable before the list has arrived.
+              options={[...new Set([...(model ? [model] : []), ...(models ?? [])])].map((m) => ({
+                value: m,
+                label: m,
+              }))}
               onChange={(v) => {
                 updateProvider('llm', llm, 'model', v);
                 // A thinking level belongs to the model it was set for.

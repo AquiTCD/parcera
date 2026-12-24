@@ -1,4 +1,5 @@
 import { api } from '../../lib/api';
+import { confirmAction } from '../../lib/confirmAction';
 import React, { useState, useEffect, useCallback } from 'react';
 import type { TrainingPair, ParceraSettings } from '../../../shared/types';
 import { Button } from '../ui/button';
@@ -165,10 +166,11 @@ export const TrainingTab: React.FC<TrainingTabProps> = ({ settings, profile: ini
 
   const handleRunTraining = async () => {
     if (!currentProfile) return;
-    const ok = window.confirm(
+    const ok = await confirmAction(
       `現在のプロファイル「${currentProfile}」で追加学習を開始しますか？\n\n` +
       `※学習中はリソース確保のため、パルセラの反応（音声・返答）は一時的に停止（ミュート）されます。\n` +
-      `※完了後、自動的に復帰します。`
+      `※完了後、自動的に復帰します。`,
+      { confirmLabel: '学習を開始' }
     );
     if (!ok) return;
     try {
